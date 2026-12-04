@@ -9,6 +9,9 @@ node_modules/
 .workbuddy/
 **/.workbuddy/
 
+# 本地调研归档，不开源
+研究/
+
 # 打包与日志
 *.tgz
 *.log

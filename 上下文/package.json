@@ -1,6 +1,6 @@
 {
   "name": "dsh-lightweightcontext",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "上下文：完全内置于 DeepSeek Harness 的模型驱动分层上下文管理插件。较早历史折叠为摘要，原文仍保留在会话日志中可检索恢复；无代理、无端口、无网络拦截。改编自 billion-context 与 acp-kernel。",
   "type": "module",
   "exports": {
