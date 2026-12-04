@@ -63,8 +63,7 @@ npm pack --dry-run
 │   └── 许可与来源.md         第三方许可原文
 ├── 共享WorkBuddy记忆/       dsh-workbuddy-shared-memory
 │   ├── 入口.js 路径.js 记忆文件.js 策略.js 工具.js
-│   ├── 读我.md 文档/         该包唯一的说明文档与预览图
-│   └── 设计方案.md           设计记录（含被替换掉的本地路径）
+│   └── 读我.md 文档/         该包唯一的说明文档与预览图
 ├── THIRD-PARTY-NOTICES.md   第三方出处、署名条款与商标说明
 └── LICENSE                  MIT
 ```
