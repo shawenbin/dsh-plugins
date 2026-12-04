@@ -1,0 +1,161 @@
+{
+  "name": "dsh-lightweightcontext",
+  "version": "0.1.0",
+  "description": "上下文：完全内置于 DeepSeek Harness 的模型驱动分层上下文管理插件。较早历史折叠为摘要，原文仍保留在会话日志中可检索恢复；无代理、无端口、无网络拦截。改编自 billion-context 与 acp-kernel。",
+  "type": "module",
+  "exports": {
+    ".": "./产物/入口.js",
+    "./client": "./客户端.js",
+    "./icon": "./图标.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "产物",
+    "客户端.js",
+    "cordis.patch.yml",
+    "技能",
+    "读我.md",
+    "LICENSE",
+    "验收报告.md",
+    "许可与来源.md",
+    "图标.svg"
+  ],
+  "scripts": {
+    "build": "tsup --config 构建配置.ts",
+    "check": "tsc --noEmit --project 类型配置.json",
+    "test": "node --import tsx --test 测试/*.test.ts",
+    "verify": "npm run check && npm run build && npm test",
+    "prepack": "npm run build"
+  },
+  "license": "MIT",
+  "author": "shawenbin",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/shawenbin/dsh-plugins.git",
+    "directory": "上下文"
+  },
+  "homepage": "https://github.com/shawenbin/dsh-plugins#readme",
+  "bugs": {
+    "url": "https://github.com/shawenbin/dsh-plugins/issues"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "plugin",
+    "context",
+    "context-management",
+    "compaction",
+    "token-budget"
+  ],
+  "engines": {
+    "node": ">=22",
+    "dsh": "^0.2.2-rc.5"
+  },
+  "overrides": {
+    "zod": "4.6.6"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation"
+      ]
+    }
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "^4.1.0",
+    "@deepseek-ai/dsh-agent": "^0.2.2-rc.5",
+    "@deepseek-ai/dsh-commands": "^0.2.2-rc.5",
+    "@deepseek-ai/dsh-compaction": "^0.2.2-rc.5",
+    "@deepseek-ai/dsh-compaction-basic": "^0.2.2-rc.5",
+    "@deepseek-ai/dsh-llm": "^0.2.2-rc.5",
+    "@deepseek-ai/dsh-session": "^0.2.2-rc.5",
+    "@deepseek-ai/dsh-session-projection": "^0.2.2-rc.5",
+    "@deepseek-ai/dsh-skill": "^0.2.2-rc.5",
+    "@deepseek-ai/dsh-system-prompt": "^0.2.2-rc.5",
+    "@deepseek-ai/dsh-token-meter": "^0.2.2-rc.5",
+    "@deepseek-ai/dsh-tools": "^0.2.2-rc.5",
+    "@deepseek-ai/dsh-util-values": "^0.2.2-rc.5",
+    "@deepseek-ai/schemastery": "^3.19.0",
+    "zod": "^4.6.6"
+  },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/cordis": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-agent": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-commands": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-compaction": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-compaction-basic": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-llm": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-session": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-session-projection": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-skill": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-system-prompt": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-token-meter": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-tools": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-util-values": {
+      "optional": true
+    },
+    "@deepseek-ai/schemastery": {
+      "optional": true
+    },
+    "zod": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@deepseek-ai/cordis": "4.1.0",
+    "@deepseek-ai/dsh-agent": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-agent-loop": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-agent-loop-testkit": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-commands": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-compaction": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-compaction-basic": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-llm": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-session": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-session-projection": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-skill": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-system-prompt": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-token-meter": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-tools": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-tool-testkit": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-util-values": "0.2.2-rc.5",
+    "@deepseek-ai/schemastery": "3.19.0",
+    "@types/node": "^24.0.0",
+    "tsup": "^8.5.1",
+    "tsx": "^4.21.0",
+    "typescript": "^5.9.3",
+    "zod": "4.6.6"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

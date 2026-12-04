@@ -1,0 +1,28 @@
+# 依赖
+node_modules/
+
+# 构建产物：发布时由 npm pack 的 prepack 重新生成，不入库
+产物/
+**/产物/
+
+# WorkBuddy / 其他 Agent 的记忆数据（含本机路径与个人笔记）
+.workbuddy/
+**/.workbuddy/
+
+# 打包与日志
+*.tgz
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# 编辑器与系统
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# 本地环境与凭据
+.env
+.env.*
+*.local.json

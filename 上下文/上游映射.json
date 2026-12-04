@@ -1,0 +1,196 @@
+{
+  "说明": "分类值为 direct、semantic、reference、forbidden；未命中任何规则即为 unmapped。禁止规则优先于一切允许规则，direct 与 semantic 也只供人工审阅，不代表自动合入授权。",
+  "映射": [
+    {
+      "上游": "kernel/src/compress.ts",
+      "分类": "semantic",
+      "本地": ["内核/压缩内核.ts", "内核/层级.ts", "内核/摘要.ts"],
+      "说明": "对照压缩触发、层级压缩与递归摘要语义，保留本地 DSH 数据模型，不整文件替换。"
+    },
+    {
+      "上游": "kernel/src/compression-rules.ts",
+      "分类": "semantic",
+      "本地": ["内核/摘要.ts", "内核/提醒.ts"],
+      "说明": "提炼摘要质量约束、增长与压力提醒规则，按本地中文配置重新表达。"
+    },
+    {
+      "上游": "kernel/src/compress-tools.ts",
+      "分类": "semantic",
+      "本地": ["内核/压缩内核.ts", "内核/摘要.ts"],
+      "说明": "只审阅工具结果压缩策略；不得带回宿主工具拦截、网络代理或其他 agent 适配。"
+    },
+    {
+      "上游": "kernel/src/absorb.ts",
+      "分类": "semantic",
+      "本地": ["内核/层级.ts", "内核/摘要.ts", "内核/叶子.ts"],
+      "说明": "对照旧摘要吸收、叶子归并和层级提升语义。"
+    },
+    {
+      "上游": "kernel/src/boundaries.ts",
+      "分类": "semantic",
+      "本地": ["内核/数据模型.ts", "内核/层级.ts"],
+      "说明": "审阅可压缩边界与消息完整性，不改变本地会话协议。"
+    },
+    {
+      "上游": "kernel/src/hide-consumed.ts",
+      "分类": "semantic",
+      "本地": ["内核/层级.ts"],
+      "说明": "只参考已消费内容的隐藏策略，保持本地活动块与派生块不变式。"
+    },
+    {
+      "上游": "kernel/src/decompress.ts",
+      "分类": "semantic",
+      "本地": ["内核/摘要.ts", "内核/压缩内核.ts", "内核/叶子.ts"],
+      "说明": "参考摘要展开及原始叶子回溯，不引入上游存储或宿主依赖。"
+    },
+    {
+      "上游": "kernel/src/rebuild.ts",
+      "分类": "semantic",
+      "本地": ["内核/层级.ts", "内核/摘要.ts", "内核/叶子.ts"],
+      "说明": "参考层级重建和摘要恢复算法。"
+    },
+    {
+      "上游": "kernel/src/refold.ts",
+      "分类": "semantic",
+      "本地": ["内核/层级.ts"],
+      "说明": "参考层级重折与活动视图更新策略。"
+    },
+    {
+      "上游": "kernel/src/packs.ts",
+      "分类": "semantic",
+      "本地": ["内核/压缩内核.ts", "内核/数据模型.ts"],
+      "说明": "参考压缩单元组织方式，协议字段仍服从本地 DSH 类型。"
+    },
+    {
+      "上游": "kernel/src/state.ts",
+      "分类": "direct",
+      "本地": ["内核/数据模型.ts"],
+      "说明": "仅表示可逐项审阅后采用等价状态变更；仍须先报告、再确认并运行测试。"
+    },
+    {
+      "上游": "kernel/src/types.ts",
+      "分类": "semantic",
+      "本地": ["内核/数据模型.ts"],
+      "说明": "只提取与压缩有关的不变式，本地公开类型继续由 DSH 0.2.2-rc.5 决定。"
+    },
+    {
+      "上游": "kernel/src/config.ts",
+      "分类": "semantic",
+      "本地": ["内核/提醒.ts", "内核/数据模型.ts"],
+      "说明": "对照阈值与默认值，不复制上游代理、launcher 或其他宿主配置。"
+    },
+    {
+      "上游": "kernel/src/nudge-text.ts",
+      "分类": "semantic",
+      "本地": ["内核/提醒.ts"],
+      "说明": "参考提醒触发语义，文案必须维持本地中文表达。"
+    },
+    {
+      "上游": "kernel/src/recommend.ts",
+      "分类": "semantic",
+      "本地": ["内核/提醒.ts", "内核/层级.ts"],
+      "说明": "只参考压缩建议和压力判断，不引入自动执行能力。"
+    },
+    {
+      "上游": "kernel/src/index.ts",
+      "分类": "reference",
+      "本地": ["内核/压缩内核.ts"],
+      "说明": "仅核对导出表面，新增能力仍需单独映射和人工确认。"
+    },
+    {
+      "上游": "kernel/DESIGN.md",
+      "分类": "reference",
+      "本地": [],
+      "说明": "只读设计参考，不直接修改源码。"
+    },
+    {
+      "上游": "kernel/DESIGN-prompts.md",
+      "分类": "reference",
+      "本地": ["内核/摘要.ts"],
+      "说明": "只读提示设计参考，禁止整段覆盖本地摘要约束。"
+    },
+    {
+      "上游": "kernel/README.md",
+      "分类": "reference",
+      "本地": [],
+      "说明": "只读算法背景，不执行其中安装或宿主接入命令。"
+    },
+    {
+      "上游": "package.json",
+      "分类": "reference",
+      "本地": [],
+      "说明": "只核对版本与 DSH 兼容信息；不得据此自动安装、更新依赖或修改 package.json。"
+    },
+    {
+      "上游": "dsh.bundle.patch.yml",
+      "分类": "reference",
+      "本地": [],
+      "说明": "只审阅宿主兼容点，禁止复制其他 agent、网络拦截或自更新接线。"
+    },
+    {
+      "上游": ".agents/**",
+      "分类": "forbidden",
+      "原因": "禁止回流其他 agent 配置。"
+    },
+    {
+      "上游": "**/*agent*",
+      "分类": "forbidden",
+      "原因": "禁止回流其他 agent、subagent 或其适配层。"
+    },
+    {
+      "上游": "pi-subagents/**",
+      "分类": "forbidden",
+      "原因": "禁止回流其他 agent 或 subagent 实现。"
+    },
+    {
+      "上游": "hermes-plugin/**",
+      "分类": "forbidden",
+      "原因": "禁止回流外部宿主 agent 插件。"
+    },
+    {
+      "上游": "**/*proxy*",
+      "分类": "forbidden",
+      "原因": "禁止回流代理或 MITM 能力。"
+    },
+    {
+      "上游": "**/*mitm*",
+      "分类": "forbidden",
+      "原因": "禁止回流 MITM 能力。"
+    },
+    {
+      "上游": "**/*launcher*",
+      "分类": "forbidden",
+      "原因": "禁止回流 launcher。"
+    },
+    {
+      "上游": "**/*fetch*intercept*",
+      "分类": "forbidden",
+      "原因": "禁止回流 fetch 拦截。"
+    },
+    {
+      "上游": "**/*websocket*",
+      "分类": "forbidden",
+      "原因": "禁止回流 WebSocket 拦截。"
+    },
+    {
+      "上游": "**/*ws-intercept*",
+      "分类": "forbidden",
+      "原因": "禁止回流 WS 拦截。"
+    },
+    {
+      "上游": "**/*auto-update*",
+      "分类": "forbidden",
+      "原因": "禁止回流自更新能力。"
+    },
+    {
+      "上游": "**/*self-update*",
+      "分类": "forbidden",
+      "原因": "禁止回流自更新能力。"
+    },
+    {
+      "上游": "auto-update-policy.json",
+      "分类": "forbidden",
+      "原因": "禁止回流自更新策略。"
+    }
+  ]
+}

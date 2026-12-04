@@ -1,0 +1,9 @@
+{
+  "upstream": "ranxianglei/billion-context",
+  "npmPackage": "billion-context",
+  "version": "0.1.218",
+  "commit": "5d7dbbd3c5fee9cc755091cbe9e539e42724e764",
+  "DSH": "0.2.2-rc.5",
+  "targetPolicy": "npm-latest",
+  "notes": "只跟踪稳定 tag 或 npm latest；不得默认使用 master。此文件只能经用户明确确认后人工更新，比较器绝不自动改写。"
+}
