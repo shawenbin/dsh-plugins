@@ -15,7 +15,7 @@
 ```bash
 # 上下文
 cd 上下文
-npm run verify            # 28 项测试必须全绿
+npm run verify            # 19 项测试必须全绿
 npm publish --dry-run     # 看 tarball 内容与体积（prepack 会自动 build）
 
 # 共享WorkBuddy记忆

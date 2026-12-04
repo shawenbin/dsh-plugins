@@ -4,7 +4,7 @@
 
 | 目录 | npm 包 | 作用 | 状态 |
 |---|---|---|---|
-| [`上下文`](上下文) | `dsh-lightweightcontext` | 模型驱动的分层上下文管理：较早历史折叠为摘要，原文仍留在会话日志里，可检索恢复 | 28 项 `node:test` 通过 |
+| [`上下文`](上下文) | `dsh-lightweightcontext` | 模型驱动的分层上下文管理：较早历史折叠为摘要，原文仍留在会话日志里，可检索恢复 | 19 项 `node:test` 通过 |
 | [`共享WorkBuddy记忆`](WorkBuddy%20共享记忆) | `dsh-workbuddy-shared-memory` | 让 DSH 与 WorkBuddy 桌面应用读写同一份记忆文件，两边共享一套用户级与项目级记忆 | 无自动化测试，靠真机联调 |
 
 ## 安装
@@ -37,7 +37,7 @@ pnpm add dsh-lightweightcontext
 # 上下文（TypeScript + tsup，产物在 产物/）
 cd 上下文
 npm install
-npm run verify          # check + build + test，28 项
+npm run verify          # check + build + test，19 项
 npm pack --dry-run      # 看发布内容
 
 # 共享WorkBuddy记忆（纯 JS，无构建）
@@ -58,8 +58,7 @@ npm pack --dry-run
 ├── 上下文/                  dsh-lightweightcontext
 │   ├── 入口.ts 客户端.js     Host 插件入口与 Web 客户端补丁
 │   ├── 内核/                分层压缩内核（层级、叶子、摘要、数据模型）
-│   ├── 测试/                28 项 node:test
-│   ├── 技能/上游更新/        显式调用的维护技能（不后台自更新）
+│   ├── 测试/                19 项 node:test
 │   ├── 读我.md              该包唯一的说明文档
 │   └── 许可与来源.md         第三方许可原文
 ├── 共享WorkBuddy记忆/       dsh-workbuddy-shared-memory

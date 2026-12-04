@@ -1,11 +1,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-commands'
-import type {} from '@deepseek-ai/dsh-skill'
 import type {} from '@deepseek-ai/dsh-compaction-basic'
 import z from '@deepseek-ai/schemastery'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { readFile } from 'node:fs/promises'
 import { 创建会话投影, type 会话状态 } from './会话投影.ts'
 import { 创建工具 } from './工具.ts'
 import { 注册增长提醒 } from './提醒.ts'
@@ -14,7 +10,7 @@ import { 生成状态报告 } from './状态.ts'
 import type { 折叠配置 } from './原生折叠.ts'
 
 export const name = 'context'
-export const inject = ['tools', 'commands', 'agents', 'sessions', 'sessionProjections', 'tokenMeter', 'skills', 'systemPrompt']
+export const inject = ['tools', 'commands', 'agents', 'sessions', 'sessionProjections', 'tokenMeter', 'systemPrompt']
 
 export interface 插件配置 extends 折叠配置 {
   enabled: boolean
@@ -65,19 +61,5 @@ export async function apply(宿主: Context, 用户配置: Partial<插件配置>
       if (!配置.enabled) return { kind: 'success', text: '上下文插件当前已禁用。' }
       return { kind: 'success', text: 生成状态报告({ agent, meter: 环境.meter, 状态: 读取状态(agent), 配置 }) }
     },
-  })
-
-  const 技能目录 = join(dirname(fileURLToPath(import.meta.url)), '..', '技能', '上游更新')
-  const 技能文件 = join(技能目录, 'SKILL.md')
-  const 技能正文 = await readFile(技能文件, 'utf8')
-  const 内容 = 技能正文.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, '').trim()
-  宿主.skills.register({
-    name: 'upstream-update',
-    description: '上游更新：检查 billion-context 的稳定版本，将适用于“上下文”的算法、提示词和修复移植到当前插件。',
-    content: 内容,
-    path: 技能文件,
-    resourceBase: { kind: 'directory', path: 技能目录 },
-    source: 'runtime',
-    invocation: { modelInvocable: false, userInvocable: true },
   })
 }

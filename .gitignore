@@ -9,8 +9,12 @@ node_modules/
 .workbuddy/
 **/.workbuddy/
 
-# 本地调研归档，不开源
+# 本地调研归档与维护技能，不开源
 研究/
+上下文/技能/
+上下文/上游基线.json
+上下文/上游映射.json
+上下文/测试/上游更新.test.ts
 
 # 打包与日志
 *.tgz
