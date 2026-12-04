@@ -12,7 +12,7 @@
 推荐用 DSH 自己的插件管理器（会做版本要求检查、写 profile 的 bundle 列表、支持卸载）：
 
 ```
-让 DSH 执行：plugin_manager install_bundle，target 填 dsh-lightweightcontext@0.1.1
+让 DSH 执行：plugin_manager install_bundle，target 填 dsh-lightweightcontext@0.1.2
 或直接在 Web 界面的 Plugins 页面搜索安装。
 ```
 

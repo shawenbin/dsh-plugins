@@ -53,7 +53,7 @@ git push -u origin main
 ## 4. 打 tag
 
 ```bash
-git tag -a 上下文-v0.1.1 -m "dsh-lightweightcontext 0.1.1"
+git tag -a 上下文-v0.1.2 -m "dsh-lightweightcontext 0.1.2"
 git tag -a 共享记忆-v0.1.0 -m "dsh-workbuddy-shared-memory 0.1.0"
 git push origin --tags
 ```
