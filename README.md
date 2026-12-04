@@ -5,7 +5,7 @@
 | 目录 | npm 包 | 作用 | 状态 |
 |---|---|---|---|
 | [`上下文`](上下文) | `dsh-lightweightcontext` | 模型驱动的分层上下文管理：较早历史折叠为摘要，原文仍留在会话日志里，可检索恢复 | 19 项 `node:test` 通过 |
-| [`共享WorkBuddy记忆`](WorkBuddy%20共享记忆) | `dsh-workbuddy-shared-memory` | 让 DSH 与 WorkBuddy 桌面应用读写同一份记忆文件，两边共享一套用户级与项目级记忆 | 无自动化测试，靠真机联调 |
+| [`共享WorkBuddy记忆`](共享WorkBuddy记忆) | `dsh-workbuddy-shared-memory` | 让 DSH 与 WorkBuddy 桌面应用读写同一份记忆文件，两边共享一套用户级与项目级记忆 | 无自动化测试，靠真机联调 |
 
 ## 安装
 
