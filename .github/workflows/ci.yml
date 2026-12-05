@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   context:
-    name: 上下文 / dsh-lightweightcontext
+    name: 上下文 / dsh-lightweight-context
     runs-on: ubuntu-latest
     defaults:
       run:

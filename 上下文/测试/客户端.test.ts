@@ -95,7 +95,7 @@ function 加载表单工具(): 表单工具 {
   断言.ok(名称.includes('settings.section.icon'))
   断言.ok(名称.includes('plugins.row.config'))
   断言.ok(名称.includes('conversation.composer.dock'))
-  断言.equal(注册.find(项 => 项.name === 'plugins.row.config')?.key, 'dsh-lightweightcontext#context')
+  断言.equal(注册.find(项 => 项.name === 'plugins.row.config')?.key, 'dsh-lightweight-context#context')
   断言.equal(注册.find(项 => 项.name === 'settings.section')?.label?.(), 'title')
   断言.equal(词典.zh?.title, '上下文')
   断言.equal(词典.en?.title, 'Context')

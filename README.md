@@ -4,7 +4,7 @@
 
 | 目录 | npm 包 | 作用 | 验证 |
 |---|---|---|---|
-| [`上下文`](上下文) | `dsh-lightweightcontext` | 模型驱动的分层上下文管理：较早历史折叠为摘要，原文仍留在会话日志里，可检索恢复 | 47 项 `node:test` |
+| [`上下文`](上下文) | `dsh-lightweight-context` | 模型驱动的分层上下文管理：较早历史折叠为摘要，原文仍留在会话日志里，可检索恢复 | 47 项 `node:test` |
 | [`共享WorkBuddy记忆`](共享WorkBuddy记忆) | `dsh-workbuddy-shared-memory` | 让 DSH 与 WorkBuddy 桌面应用读写同一份记忆文件，两边共享一套用户级与项目级记忆 | 无自动化测试，靠真机联调 |
 | [`修改会话`](修改会话) | `dsh-session-editor` | 在会话界面上删除某一轮、改写某一轮并立即重新提问、删除整个会话或把它移到其它工作区 | 无自动化测试，靠真机操作 |
 
@@ -13,7 +13,7 @@
 推荐用 DSH 自己的插件管理器（会做版本要求检查、写 profile 的 bundle 列表、支持卸载）：
 
 ```
-让 DSH 执行：plugin_manager install_bundle，target 填 dsh-lightweightcontext@0.3.0
+让 DSH 执行：plugin_manager install_bundle，target 填 dsh-lightweight-context@0.3.1
 或直接在 Web 界面的 Plugins 页面搜索安装。
 ```
 
@@ -21,7 +21,7 @@
 
 ```bash
 cd ~/.dsh/profiles/desktop
-pnpm add dsh-lightweightcontext
+pnpm add dsh-lightweight-context
 ```
 
 装完**新开一个会话**再生效——已打开的会话不会追溯改变插件修订。带 Host 半的插件（`共享WorkBuddy记忆`、`修改会话`）还需要重启 DSH 才会加载。
@@ -61,7 +61,7 @@ npm pack --dry-run
 
 ```
 .
-├── 上下文/                  dsh-lightweightcontext
+├── 上下文/                  dsh-lightweight-context
 │   ├── 入口.ts 客户端.js     Host 插件入口与 Web 客户端补丁
 │   ├── 内核/                分层压缩内核（层级、叶子、摘要、数据模型）
 │   ├── 配置.ts 保护.ts 钉住.ts 范围.ts 消息.ts
@@ -82,6 +82,6 @@ npm pack --dry-run
 
 ## 许可
 
-MIT，见 [LICENSE](LICENSE)。`上下文` 与 `共享WorkBuddy记忆` 分别改编或互操作于第三方作品，分发前请读 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)——尤其 `dsh-lightweightcontext` 的上游带一条**附加署名条款**，要求在终端用户可见的产品里显著说明使用了 billion-context 并附链接。
+MIT，见 [LICENSE](LICENSE)。`上下文` 与 `共享WorkBuddy记忆` 分别改编或互操作于第三方作品，分发前请读 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)——尤其 `dsh-lightweight-context` 的上游带一条**附加署名条款**，要求在终端用户可见的产品里显著说明使用了 billion-context 并附链接。
 
 本项目与 DeepSeek、腾讯均无隶属关系，非官方项目。

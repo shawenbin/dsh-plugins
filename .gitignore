@@ -39,3 +39,8 @@ desktop.ini
 
 # 本机诊断现场（ACL 恢复技能产出）
 acl-recovery/
+
+# 本机逆向/探针产物
+上下文/.asar*
+上下文/.ws-service.ts
+修改会话/.dsh-delete-probe/

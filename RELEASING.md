@@ -5,7 +5,7 @@
 ## 0. 一次性准备
 
 - npm 账号：确认邮箱已验证（本机凭据在 `D:\工作区\NPM\密钥.txt`，不要提交）。包名可用性：
-  - `dsh-lightweightcontext` — 本项目
+  - `dsh-lightweight-context` — 本项目（0.3.1 起；旧名 `dsh-lightweightcontext` 已弃用，别再发布）
   - `dsh-workbuddy-shared-memory` — 本项目（注意 `dsh-workbuddy-memory` 已被他人占用，别发错）
   - `dsh-session-editor` — 本项目
 - GitHub：仓库 `shawenbin/dsh-plugins`（三个目录作为子目录提交）。
@@ -49,7 +49,7 @@ cd 修改会话 && npm publish
 ```bash
 cd dsh-plugins    # 你的克隆目录
 git add -A
-git commit -m "开源三个插件：上下文 0.3.0、共享记忆 0.1.1、对话编辑 0.1.0"
+git commit -m "上下文包改名 dsh-lightweight-context 并发布 0.3.1"
 git push origin main
 ```
 
@@ -58,7 +58,7 @@ git push origin main
 ## 4. 打 tag
 
 ```bash
-git tag -a 上下文-v0.3.0 -m "dsh-lightweightcontext 0.3.0"
+git tag -a 上下文-v0.3.1 -m "dsh-lightweight-context 0.3.1（包名从 dsh-lightweightcontext 改名）"
 git tag -a 共享记忆-v0.1.1 -m "dsh-workbuddy-shared-memory 0.1.1"
 git tag -a 对话编辑-v0.1.0 -m "dsh-session-editor 0.1.0"
 git push origin --tags

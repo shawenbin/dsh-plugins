@@ -2,7 +2,7 @@
 
 本仓库的三个插件中，`上下文` 改编自一个上游上下文内核，`共享WorkBuddy记忆` 与一个桌面 Agent 的记忆文件格式互操作，`修改会话` 完全原创。为满足第三方许可与署名要求，特此集中说明。完整许可原文见 [`上下文/许可与来源.md`](上下文/许可与来源.md)。
 
-## 1. billion-context / acp-kernel（`dsh-lightweightcontext` 的上游）
+## 1. billion-context / acp-kernel（`dsh-lightweight-context` 的上游）
 
 - 来源：<https://github.com/ranxianglei/billion-context>，内核目录 <https://github.com/ranxianglei/billion-context/tree/master/kernel>
 - 版权：Copyright (c) 2026 ranxianglei
@@ -14,7 +14,7 @@
 
 - 版权：Copyright (c) 2026 DeepSeek
 - 许可：MIT（全文已收录于 [`上下文/许可与来源.md`](上下文/许可与来源.md)）
-- 我们做了什么：`dsh-lightweightcontext` 与它共用 `compaction/start → summary → surface replace → end` 事务和块谱系，因此需要与它的实现对语义。它作为 `peerDependency` 由 DSH 宿主提供，本仓库不分发其代码。
+- 我们做了什么：`dsh-lightweight-context` 与它共用 `compaction/start → summary → surface replace → end` 事务和块谱系，因此需要与它的实现对语义。它作为 `peerDependency` 由 DSH 宿主提供，本仓库不分发其代码。
 
 ## 3. WorkBuddy（腾讯）——仅文件格式互操作，无代码或文案复制
 

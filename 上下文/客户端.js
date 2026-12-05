@@ -1,5 +1,5 @@
 window.__ModuleLoader__.load({
-  id: 'dsh-lightweightcontext',
+  id: 'dsh-lightweight-context',
   factory(require) {
     const React = require('react');
     const h = React.createElement;
@@ -375,7 +375,7 @@ window.__ModuleLoader__.load({
               name: 'settings.section.icon', id: 'context', locale: NS,
             }, ContextIcon)),
             ctx.slots.inject('plugins.row.config', () => ctx.slots.register({
-              name: 'plugins.row.config', key: 'dsh-lightweightcontext#context', locale: NS,
+              name: 'plugins.row.config', key: 'dsh-lightweight-context#context', locale: NS,
             }, page)),
           ];
           return () => { for (const dispose of disposers) dispose(); };
@@ -384,7 +384,20 @@ window.__ModuleLoader__.load({
           name: 'conversation.composer.dock', id: 'context', order: 5,
         }, () => h('span', {
           title: t('composer'), 'aria-label': t('title'),
-          style: { display: 'inline-flex', alignItems: 'center', gap: '4px', color: 'var(--dsw-alias-label-secondary)', fontSize: '12px', whiteSpace: 'nowrap' },
+          // 逐项对齐 composer dock 里的原生统计药丸（如「缓存命中」UsagePill）：
+          // StatsPills.module.css 的 .anchor（inline-flex + 字号/行高阶梯）
+          // 与 .pill（gap 6px、padding 1px 8px、label-tertiary 前景色、tabular-nums）。
+          style: {
+            display: 'inline-flex', alignItems: 'center', gap: '6px', whiteSpace: 'nowrap',
+            padding: '1px 8px',
+            boxSizing: 'border-box',
+            borderRadius: 'var(--dsw-radius-sm)',
+            color: 'var(--dsw-alias-label-tertiary)',
+            fontVariantNumeric: 'tabular-nums',
+            // 跟随「设置 → 外观 → 内容字号」：当前 fontSize=20 时 secondary=18、这里算出 17px。
+            fontSize: 'calc(var(--dsh-content-font-size-secondary, 13px) - 1px)',
+            lineHeight: 'calc(20px + var(--dsh-content-font-delta-secondary, 0px))',
+          },
         }, t('title'))));
       },
     };
