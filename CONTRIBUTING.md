@@ -6,7 +6,8 @@
 
 ```bash
 cd 上下文 && npm run verify
-cd 共享WorkBuddy记忆 && node --check 入口.js && node --check 工具.js
+cd 共享WorkBuddy记忆 && npm run check
+cd 修改会话 && npm run check
 ```
 
 `上下文` 的 `verify` = `check`（tsc 严格）+ `build`（tsup）+ `test`（node:test）。提交前必须全绿；新增行为请补测试，测试文件放在 `测试/`，命名 `*.test.ts`。

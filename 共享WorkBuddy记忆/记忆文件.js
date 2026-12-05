@@ -4,7 +4,7 @@
  * 注入标记、截断算法、空文件处理按 WorkBuddy 5.11.3 的可观察行为实现：
  * - 读取后 trim；文件不存在或内容为空时不注入任何标签
  * - 用户级上限 4,000、项目级上限 10,000，均按 UTF-16 码元计数
- * - 注入是同步的（DSH 的 context provider 同步求值），因此读取用 node:fs；
+ * - 注入是同步的（DSH 的 system prompt section 同步求值），因此读取用 node:fs；
  *   工具写入走 ctx.fs，沿用宿主的原子写与沙箱策略。
  */
 import { readFileSync, readdirSync } from 'node:fs'

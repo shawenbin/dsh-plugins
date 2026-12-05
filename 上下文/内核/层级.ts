@@ -59,6 +59,8 @@ export function 应用压缩(
     directBlockIds: 直接父编号,
     active: true,
     summary: 摘要,
+    survivedCount: 0,
+    generation: 'young',
     ...(输入.summarySeq === undefined ? {} : { summarySeq: 输入.summarySeq }),
     ...(输入.replacementSeq === undefined ? {} : { replacementSeq: 输入.replacementSeq }),
   }
@@ -78,4 +80,25 @@ export function 推导层级(
   父块: ReadonlyArray<{ tier: 压缩层级 }>,
 ): 压缩层级 {
   return 推导压缩层级(父块)
+}
+
+/**
+ * 存活推进，对齐上游 `advanceSurvival`（state.ts）：每次成功折叠后，所有
+ * 活动块的存活轮数 +1，达到提升阈值后转为 old。输入状态不被修改。
+ */
+export function 推进存活(
+  状态: 压缩状态,
+  提升阈值: number,
+): 压缩状态 {
+  return {
+    blocks: 状态.blocks.map((块) => {
+      if (!块.active) return 块
+      const 存活 = (块.survivedCount ?? 0) + 1
+      return {
+        ...块,
+        survivedCount: 存活,
+        generation: 存活 >= 提升阈值 ? 'old' : (块.generation ?? 'young'),
+      }
+    }),
+  }
 }

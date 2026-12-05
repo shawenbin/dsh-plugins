@@ -1,0 +1,63 @@
+{
+  "name": "dsh-session-editor",
+  "version": "0.1.0",
+  "description": "对话编辑：在 DSH 会话界面上删除或改写某一轮对话并立即用新内容重新提问，或把整个会话从侧栏与磁盘删掉、移动到其它工作区。",
+  "type": "module",
+  "exports": {
+    ".": "./宿主.js",
+    "./client": "./界面.js",
+    "./icon": "./图标.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "宿主.js",
+    "界面.js",
+    "cordis.patch.yml",
+    "读我.md",
+    "LICENSE",
+    "图标.svg"
+  ],
+  "scripts": {
+    "check": "node --check 宿主.js && node --check 界面.js"
+  },
+  "license": "MIT",
+  "author": "shawenbin",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/shawenbin/dsh-plugins.git",
+    "directory": "修改会话"
+  },
+  "homepage": "https://github.com/shawenbin/dsh-plugins#readme",
+  "bugs": {
+    "url": "https://github.com/shawenbin/dsh-plugins/issues"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "plugin",
+    "session",
+    "conversation",
+    "edit",
+    "delete"
+  ],
+  "engines": {
+    "node": ">=22",
+    "dsh": "^0.2.2-rc.5"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation"
+      ]
+    }
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

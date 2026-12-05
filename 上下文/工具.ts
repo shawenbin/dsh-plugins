@@ -1,17 +1,18 @@
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { Session } from '@deepseek-ai/dsh-session'
-import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
 import type { TokenMeter } from '@deepseek-ai/dsh-token-meter'
 import { defineTool, type ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { 提交原生折叠, type 折叠配置 } from './原生折叠.ts'
 import { 恢复原文, 检索历史 } from './原文.ts'
 import { 生成状态报告 } from './状态.ts'
-import type { 会话状态 } from './会话投影.ts'
+import type { 钉住表 } from './钉住.ts'
+import type { 会话状态, 状态读取器 } from './会话投影.ts'
 
 export interface 工具环境 {
   meter: TokenMeter
-  状态句柄: ProjectionHandle<会话状态>
-  配置: 折叠配置 & { nudgeGrowthTokens: number }
+  状态句柄: 状态读取器
+  配置: 折叠配置 & { nudgeGrowthTokens: number; maxPinnedFacts: number }
+  钉住: 钉住表
   flush: (会话: Session) => Promise<void>
 }
 
@@ -29,11 +30,11 @@ export function 创建工具(环境: 工具环境): ToolDefinition[] {
   return [
     defineTool({
       name: 'context_compress',
-      description: '将一段较早对话折叠成详细摘要。仅压缩已完成且不再需要逐字保留的内容；保留目标、未完成要求、关键决策、精确路径、错误和必要代码。范围使用 context_status 提供的消息引用。',
+      description: '将一段较早对话折叠成详细摘要。范围用 m 消息引用（如 m00012）或 b 块引用（如 b00003），来自 context_status。摘要是后续唯一的记忆，必须逐字保留：带行号的完整路径、关键签名与取值、错误原文、决策及理由、用户约束、Open objectives 一行（带消息号）；禁止只写「见 bXXXX」。删除重复过程时保留结论与一行失败教训。',
       parameters: {
-        startRef: { type: 'string', required: true, description: '范围开始引用，例如 m00012' },
-        endRef: { type: 'string', required: true, description: '范围结束引用，例如 m00120' },
-        summary: { type: 'string', required: true, description: '可独立支撑后续工作的详细摘要，至少 50 个字符' },
+        startRef: { type: 'string', required: true, description: '范围开始引用：m00012 或 b00003' },
+        endRef: { type: 'string', required: true, description: '范围结束引用：m00120 或 b00005' },
+        summary: { type: 'string', required: true, description: '可独立支撑后续工作的详细摘要：路径（带行号）、决策与理由、错误、未完成事项，至少 50 个字符' },
         topic: { type: 'string', description: '简短主题' },
       },
       output: { schema: { type: 'string' }, render: 文本输出 },
@@ -51,6 +52,9 @@ export function 创建工具(环境: 工具环境): ToolDefinition[] {
           flush: () => 环境.flush(agent.session),
           signal: exec.signal,
         })
+        if (结果.noop) {
+          return `范围 ${args.startRef}–${args.endRef} 未折叠任何内容：其中每个节点都已被活动块覆盖、属于摘要节点，或落在受保护内容上。不要重发同一范围；要合并或改写块，请直接用块号引用（如 b00003–b00005），需要精确细节时用 context_decompress。`
+        }
         return `已创建 ${结果.blockId}（T${结果.tier}），折叠 ${args.startRef}–${args.endRef} 共 ${结果.shadowedCount} 个节点，约 ${结果.compressedTokens} tokens。后续可用此块号检索，或按此引用范围恢复原文。`
       },
     }),
@@ -104,7 +108,31 @@ export function 创建工具(环境: 工具环境): ToolDefinition[] {
       output: { schema: { type: 'string' }, render: 文本输出 },
       async execute(_args, exec) {
         const agent = 会话(exec.agent)
-        return 生成状态报告({ agent, meter: 环境.meter, 状态: 读取状态(agent), 配置: 环境.配置 })
+        return 生成状态报告({
+          agent,
+          meter: 环境.meter,
+          状态: 读取状态(agent),
+          配置: 环境.配置,
+          钉住事实: 环境.钉住.读取(agent.session.id),
+        })
+      },
+    }),
+    defineTool({
+      name: 'context_pin',
+      description: '钉住不参与折叠的长期事实：用户目标与硬约束、已确认的文件路径、已排除的假设。这些条目不会进入摘要，每次 context_status 与压缩提醒都会原样带出，因此不受摘要质量影响。单条不超过 240 字符。',
+      parameters: {
+        add: { type: 'array', items: { type: 'string' }, description: '要钉住的条目；重复的条目会被更新到末尾' },
+        remove: { type: 'array', items: { type: 'string' }, description: '要取消钉住的条目（按文本精确匹配）' },
+      },
+      output: { schema: { type: 'string' }, render: 文本输出 },
+      async execute(args, exec) {
+        const agent = 会话(exec.agent)
+        const 会话标识 = agent.session.id
+        if (args.remove !== undefined && args.remove.length > 0) 环境.钉住.移除(会话标识, args.remove)
+        if (args.add !== undefined && args.add.length > 0) 环境.钉住.添加(会话标识, args.add)
+        const 条目 = 环境.钉住.读取(会话标识)
+        const 清单 = 条目.length === 0 ? '（暂无钉住事实）' : 条目.map(值 => `- ${值}`).join('\n')
+        return `已钉住 ${条目.length} 条（上限 ${环境.配置.maxPinnedFacts}）：\n${清单}`
       },
     }),
   ]

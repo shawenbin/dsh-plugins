@@ -19,10 +19,11 @@ export function 生成状态报告(参数: {
   meter: TokenMeter
   状态: 会话状态
   配置: 折叠配置 & { nudgeGrowthTokens: number }
+  钉住事实?: readonly string[]
 }): string {
   const { agent, meter, 状态, 配置 } = 参数
   const 测量 = meter.measure(agent.session)
-  const 范围 = 计算可压缩范围(agent.session, meter, 配置)
+  const 范围 = 计算可压缩范围(agent.session, meter, 配置, 状态.blocks)
   const 活动 = 状态.blocks.filter(块 => 块.active)
   const 行 = [
     '上下文状态',
@@ -38,8 +39,12 @@ export function 生成状态报告(参数: {
   for (const 块 of 活动.slice(-12)) {
     行.push(`- ${块.blockId} · T${块.tier} · ${块.source === 'context' ? '插件' : 'DSH'}${引用跨度(状态, 块)} · 覆盖 ${块.shadowedSeqs.length} 个节点 · 约 ${块.compressedTokens} tokens`)
   }
+  行.push('', '钉住事实：')
+  const 钉住 = 参数.钉住事实 ?? []
+  if (钉住.length === 0) 行.push('（暂无；用 context_pin 钉住用户目标、已确认路径、已排除的假设）')
+  for (const 条目 of 钉住) 行.push(`- ${条目}`)
   行.push('', '可压缩范围：')
   if (范围.length === 0) 行.push('（当前没有满足最小规模的范围）')
-  for (const 项 of 范围.slice(0, 12)) 行.push(`- ${项.startRef}–${项.endRef} · ${项.count} 个节点 · 约 ${项.tokens} tokens`)
+  for (const 项 of 范围.slice(0, 12)) 行.push(`- ${项.startRef}–${项.endRef} · T${项.tier}${项.blockIds === undefined ? '' : ` · ${项.blockIds.length} 个源块`} · ${项.count} 个节点 · 约 ${项.tokens} tokens${项.crossesBlock ? ' · 跨块边界（按位置折叠）' : ''}`)
   return 行.join('\n')
 }

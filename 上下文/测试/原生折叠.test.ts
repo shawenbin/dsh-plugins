@@ -9,12 +9,16 @@ import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-test
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { 创建会话投影, type 会话状态 } from '../会话投影.ts'
 import { 提交原生折叠, type 折叠配置 } from '../原生折叠.ts'
+import { 保护起点 } from '../保护.ts'
 import { 恢复原文, 检索历史 } from '../原文.ts'
 
 const 配置: 折叠配置 & { nudgeGrowthTokens: number } = {
   preserveRecentMessages: 1,
   preserveRecentTokens: 0,
   maxSummaryChars: 20000,
+  minSummaryCategories: 2,
+  enforceSummaryChecklist: true,
+  minCompressRange: 5000,
   nudgeGrowthTokens: 1000,
 }
 
@@ -51,6 +55,22 @@ async function 准备() {
   const 状态句柄 = await ctx.sessionProjections.register(创建会话投影())
   return { ctx, 会话, 状态句柄 }
 }
+
+测试('保护区：条数与 token 阈值都为 0 时不保留尾部，但仍保留首条 system', async () => {
+  const { ctx, 会话 } = await 准备()
+  try {
+    追加用户(会话, '甲'.repeat(100))
+    追加用户(会话, '乙'.repeat(100))
+    const 起点 = 保护起点(会话, {
+      ...配置,
+      preserveRecentMessages: 0,
+      preserveRecentTokens: 0,
+    })
+    断言.equal(起点, 会话.surface.nodes.length - 1)
+  } finally {
+    await ctx.fiber.dispose()
+  }
+})
 
 测试('真实 DSH 事务完成 T1→T2、恢复、检索与重放', async () => {
   const { ctx, 会话, 状态句柄 } = await 准备()
@@ -221,7 +241,7 @@ async function 准备() {
       状态: 状态句柄.stateOf(会话),
       startRef: 引用(1),
       endRef: 引用(1),
-      summary: '这是一段用于验证取消语义的完整摘要，必须不能作为可见 checkpoint 写入会话历史，也不能替换或损坏任何原始消息。',
+      summary: '这是一段用于验证取消语义的完整摘要：入口.ts:31 注册 context_compress，已决定折叠失败时不写入可见 checkpoint，避免污染历史。',
       配置,
       flush: async () => { await ctx.sessions.flush(会话) },
       signal: 控制器.signal,
@@ -249,7 +269,7 @@ async function 准备() {
       状态: 状态句柄.stateOf(会话),
       startRef: 引用(1),
       endRef: 引用(1),
-      summary: '这段摘要用于验证持久化刷新失败后的调用语义，调用方必须知道摘要已经提交，不能盲目重试，并应先检查当前块状态与事务日志。',
+      summary: '这段摘要用于验证持久化刷新失败后的调用语义：原生折叠.ts:105 提交事务后 flush 失败，调用方必须知道摘要已经提交，不能盲目重试。',
       配置,
       flush: async () => { throw new Error('模拟磁盘刷新失败') },
     }), /摘要事件已经写入.*不要直接重试/)
@@ -266,5 +286,42 @@ async function 准备() {
   for (const 路径 of 文件) {
     const 源码 = await readFile(new URL(`../${路径}`, import.meta.url), 'utf8')
     断言.doesNotMatch(源码, /globalThis\.fetch\s*=|createServer\s*\(|\.listen\s*\(|https\.createServer|node-forge|\/bili\//)
+  }
+})
+测试('块引用可作为 T2 蒸馏的范围边界', async () => {
+  const { ctx, 会话, 状态句柄 } = await 准备()
+  try {
+    追加用户(会话, `第一阶段-${'甲'.repeat(5000)}`)
+    追加用户(会话, '当前问题')
+    会话.append('turn/start', { turn: 1 })
+    const agent = 构造代理(会话)
+    const 第一块 = await 提交原生折叠({
+      agent,
+      meter: ctx.tokenMeter,
+      状态: 状态句柄.stateOf(会话),
+      startRef: 引用(1),
+      endRef: 引用(1),
+      summary: '决定先折叠第一阶段：入口.ts:31 注册压缩工具，用户约束是不丢结论；未完成：补 T2 测试与文档。',
+      配置,
+      flush: async () => { await ctx.sessions.flush(会话) },
+    })
+    断言.equal(第一块.tier, 1)
+    追加用户(会话, `第二阶段-${'乙'.repeat(6000)}`)
+    追加用户(会话, '当前问题')
+    const 状态 = 状态句柄.stateOf(会话)
+    const 结果 = await 提交原生折叠({
+      agent,
+      meter: ctx.tokenMeter,
+      状态,
+      startRef: 第一块.blockId,
+      endRef: 引用(会话.surface.nodes.at(-2)!),
+      summary: '决定把 b00001 与第二阶段一起蒸馏：入口.ts:31、原生折叠.ts:105 为关键路径；未完成：验收与回归测试。',
+      配置,
+      flush: async () => { await ctx.sessions.flush(会话) },
+    })
+    断言.equal(结果.tier, 2)
+    断言.deepEqual(状态句柄.stateOf(会话).blocks.at(-1)!.directBlockIds, [第一块.blockId])
+  } finally {
+    await ctx.fiber.dispose()
   }
 })

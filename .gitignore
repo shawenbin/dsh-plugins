@@ -11,11 +11,13 @@ node_modules/
 
 # 本地调研归档与维护技能，不开源
 研究/
+统计视图/
 上下文/技能/
 上下文/上游基线.json
 上下文/上游映射.json
 上下文/测试/上游更新.test.ts
 共享WorkBuddy记忆/设计方案.md
+修改会话/_probe/
 
 # 打包与日志
 *.tgz
@@ -34,3 +36,6 @@ desktop.ini
 .env
 .env.*
 *.local.json
+
+# 本机诊断现场（ACL 恢复技能产出）
+acl-recovery/

@@ -3,7 +3,7 @@
  *
  * 按 WorkBuddy 5.11.3 的实际目录布局实现：
  * - 数据目录名：WORKBUDDY_DATA_FOLDER_NAME 或 '.workbuddy'
- * - 配置根目录：WORKBUDDY_CONFIG_DIR 或 ~/.workbuddy
+ * - 配置根目录：WORKBUDDY_CONFIG_DIR 或 ~/<数据目录名>
  * - 用户级目录：user-<uid>-<enterpriseId|personal>，未登录时回退到配置根
  * - 项目级目录：<项目根>/<数据目录名>/memory
  */
@@ -24,7 +24,7 @@ export function 数据目录名(配置) {
 export function 配置根目录(配置) {
   return 配置.workbuddyRoot?.trim()
     || process.env.WORKBUDDY_CONFIG_DIR?.trim()
-    || join(homedir(), 默认数据目录名)
+    || join(homedir(), 数据目录名(配置))
 }
 
 /**
@@ -53,13 +53,15 @@ export function 用户记忆目录(配置) {
   return 根
 }
 
-/** 从会话工作目录向上寻找项目根；没有任何标记时以会话目录本身为项目根。 */
+/** 从会话工作目录向上寻找项目根；标记列表为空时直接以会话目录为项目根（WorkBuddy 分组语义）。 */
 export function 项目根目录(工作目录, 标记列表) {
   const 起点 = resolve(工作目录)
+  const 标记 = (标记列表 ?? []).filter((项) => typeof 项 === 'string' && 项.length > 0)
+  if (标记.length === 0) return 起点
   let 当前 = 起点
   while (true) {
-    for (const 标记 of 标记列表) {
-      try { if (existsSync(join(当前, 标记))) return 当前 } catch { /* 忽略不可读目录 */ }
+    for (const 标记项 of 标记) {
+      try { if (existsSync(join(当前, 标记项))) return 当前 } catch { /* 忽略不可读目录 */ }
     }
     const 父级 = dirname(当前)
     if (父级 === 当前) return 起点
@@ -68,9 +70,13 @@ export function 项目根目录(工作目录, 标记列表) {
 }
 
 /** 项目级记忆目录：<项目根>/<数据目录名>/memory。 */
+export function 项目记忆目录由根(根, 配置) {
+  return join(根, 数据目录名(配置), 'memory')
+}
+
 export function 项目记忆目录(工作目录, 配置) {
   const 根 = 项目根目录(工作目录, 配置.projectRootMarkers)
-  return join(根, 数据目录名(配置), 'memory')
+  return 项目记忆目录由根(根, 配置)
 }
 
 /** 本地时区的 YYYY-MM-DD，与每日日志文件名一致。 */

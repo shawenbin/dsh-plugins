@@ -3,9 +3,10 @@
  * 工具名遵循 DSH 命名契约使用英文；读写路径与 WorkBuddy 桌面应用保持一致（互操作所需）。
  */
 import { join } from 'node:path'
+import { existsSync } from 'node:fs'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import {
-  项目记忆目录, 用户记忆目录, 项目根目录, 数据目录名,
+  项目记忆目录, 用户记忆目录, 项目根目录, 数据目录名, 配置根目录,
   今天日期, 是合法日期, 用户记忆文件名, 项目记忆文件名,
 } from './路径.js'
 import {
@@ -41,6 +42,9 @@ export function 创建工具(环境) {
 
   async function 会话目录(exec) {
     if (exec.agent === undefined) throw new Error('记忆工具需要在活动的 DSH 会话中使用')
+    /** 工作区根固定在会话头里；会话内 cd 到子目录时仍按原工作区读写。 */
+    const 固定目录 = exec.agent.session?.header?.cwd
+    if (typeof 固定目录 === 'string' && 固定目录.trim().length > 0) return 固定目录
     return ctx.workingDirectory.ensure(exec.agent, exec.signal)
   }
 
@@ -54,6 +58,27 @@ export function 创建工具(环境) {
   function 沙箱策略(exec) {
     const 服务 = ctx.get('sandboxPolicy')
     return 服务?.resolve({ ...(exec.agent ? { session: exec.agent.session } : {}) })
+  }
+
+  /**
+   * 用户级记忆位于会话工作区之外；workspace-write 下先为该会话登记一个
+   * 可写根（已存在的用户级目录，否则配置根）。read-only 仍然拒绝，
+   * danger-full-access 不需要这一步。
+   */
+  const 已授权用户目录 = new WeakSet()
+  function 启用用户目录写入(exec) {
+    const 服务 = ctx.get('sandboxPolicy')
+    const session = exec.agent?.session
+    if (服务 === undefined || session === undefined || 已授权用户目录.has(session)) return
+    try {
+      const 用户目录 = 用户记忆目录(配置)
+      const 根 = existsSync(用户目录) ? 用户目录 : 配置根目录(配置)
+      if (!existsSync(根)) return
+      服务.registerWritableRoot(session, 根)
+      已授权用户目录.add(session)
+    } catch (错误) {
+      ctx.logger.warn(`[WorkBuddy 记忆] 用户级目录可写根注册失败：${错误?.message ?? 错误}`)
+    }
   }
 
   function 目标路径(target, cwd, date) {
@@ -101,7 +126,7 @@ export function 创建工具(环境) {
           行.push(`  MEMORY.md：读取失败（${用户读取.错误?.message ?? 用户读取.错误}）`)
         }
         const 根 = 项目根目录(cwd, 配置.projectRootMarkers)
-        行.push(`会话工作目录：${cwd}`)
+        行.push(`工作区目录：${cwd}`)
         行.push(`项目根：${根}`)
         行.push(`项目记忆目录：${项目目录}`)
         const 项目读取 = 读取本地文本(项目路径)
@@ -203,6 +228,7 @@ export function 创建工具(环境) {
           新文本 = 规整替换(args.content)
           操作 = 现有.存在 ? '覆盖' : '新建'
         }
+        if (target === 'user') 启用用户目录写入(exec)
         await 写入记忆文本(fs, 路径, 新文本, exec.signal, 沙箱策略(exec))
         const 行 = [`已${操作}：${路径}`, `文件长度：${新文本.trim().length} UTF-16 字符`]
         const 上限 = target === 'user' ? 配置.userMemoryLimit : target === 'project' ? 配置.projectMemoryLimit : null

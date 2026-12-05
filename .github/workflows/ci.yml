@@ -43,3 +43,22 @@ jobs:
           node -e "import('./入口.js').then(m => { if (typeof m.apply !== 'function') { process.exit(1) } console.log('入口.js 可加载：', m.name) })"
       - name: 检查发布内容
         run: npm pack --dry-run
+
+  session-editor:
+    name: 修改会话 / dsh-session-editor
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: 修改会话
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: 语法与导入自检
+        run: |
+          node --check 宿主.js
+          node --check 界面.js
+          node -e "import('./宿主.js').then(m => { if (typeof m.apply !== 'function') { process.exit(1) } console.log('宿主.js 可加载：', m.name) })"
+      - name: 检查发布内容
+        run: npm pack --dry-run

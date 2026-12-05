@@ -1,16 +1,21 @@
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { Session, SessionSeq } from '@deepseek-ai/dsh-session'
-import { deriveEventMessage } from '@deepseek-ai/dsh-session'
 import type { TokenMeter } from '@deepseek-ai/dsh-token-meter'
 import { compactSurfaceRegion } from '@deepseek-ai/dsh-compaction-basic/src/region.ts'
-import { 校验摘要, 推导层级 } from './内核/索引.ts'
+import { 断言摘要合格, 断言摘要有效, 推导层级 } from './内核/索引.ts'
 import type { 会话状态 } from './会话投影.ts'
 import { 状态块表 } from './会话投影.ts'
+import { 保护起点, 受保护节点集, type 保护配置 } from './保护.ts'
+import { 消息文本 } from './消息.ts'
 
-export interface 折叠配置 {
-  preserveRecentMessages: number
-  preserveRecentTokens: number
+export interface 折叠配置 extends 保护配置 {
   maxSummaryChars: number
+  /** 摘要至少要覆盖几个信息类别（路径/决策/错误/未完成/引用/精确值）。 */
+  minSummaryCategories: number
+  /** 关闭后只校验长度，退回上游行为（上游只做长度三态校验）。 */
+  enforceSummaryChecklist: boolean
+  /** 最小原文长度；低于它的区间整段拒绝（上游 minCompressRange 5000）。 */
+  minCompressRange: number
 }
 
 export interface 折叠结果 {
@@ -18,36 +23,21 @@ export interface 折叠结果 {
   tier: 1 | 2 | 3
   compressedTokens: number
   shadowedCount: number
+  /** 区间内没有任何可折叠内容：幂等 NO-OP，不写摘要、不报错。 */
+  noop: boolean
 }
 
-function 解析引用(引用: string, 名称: string): SessionSeq {
+function 解析引用(引用: string, 名称: string, 状态: 会话状态): SessionSeq {
   const 匹配 = /^m(\d+)$/.exec(引用.trim())
-  if (匹配 === null) throw new Error(`${名称}必须是 m 加数字的消息引用，例如 m00012`)
-  return Number(匹配[1]) as SessionSeq
-}
-
-function 消息文本(会话: Session, 序号: SessionSeq): string {
-  const 事件 = 会话.eventAt(序号)
-  if (事件 === undefined) return ''
-  const 消息 = deriveEventMessage(事件)
-  return 消息?.content.filter(块 => 块.type === 'text').map(块 => 块.text).join('\n') ?? ''
-}
-
-export function 保护起点(会话: Session, 配置: 折叠配置): number {
-  const 节点 = 会话.surface.nodes
-  let 起点 = Math.max(0, 节点.length - 配置.preserveRecentMessages)
-  let 累计 = 0
-  for (let 索引 = 节点.length - 1; 索引 >= 0; 索引--) {
-    const 事件 = 会话.eventAt(节点[索引]!)
-    累计 += 消息文本(会话, 节点[索引]!).length
-    if (事件?.type === 'user/message') 起点 = Math.min(起点, 索引)
-    if (累计 >= 配置.preserveRecentTokens * 4) {
-      起点 = Math.min(起点, 索引)
-      break
-    }
-  }
-  const 首事件 = 节点.length > 0 ? 会话.eventAt(节点[0]!) : undefined
-  return Math.max(首事件?.type === 'system/message' ? 1 : 0, 起点)
+  if (匹配 !== null) return Number(匹配[1]) as SessionSeq
+  const 块匹配 = /^b(\d+)$/.exec(引用.trim())
+  if (块匹配 === null) throw new Error(`${名称}必须是 m 加数字的消息引用（如 m00012），或 b 加数字的块引用（如 b00003）`)
+  const 块号 = `b${String(Number(块匹配[1])).padStart(5, '0')}`
+  const 块 = 状态.blocks.find(候选 => 候选.blockId === 块号)
+  if (块 === undefined) throw new Error(`块引用 ${块号} 不存在，请先调用 context_status 查看活动块`)
+  const 表面序号 = 块.replacementSeq ?? 块.summarySeq
+  if (表面序号 === undefined) throw new Error(`块引用 ${块号} 还没有进入可见历史，不能作为范围边界`)
+  return 表面序号 as SessionSeq
 }
 
 function 当前路由(会话: Session, agent: Agent): { provider: string; model: string } {
@@ -72,17 +62,44 @@ export async function 提交原生折叠(参数: {
 }): Promise<折叠结果> {
   const { agent, meter, 状态, 配置 } = 参数
   const 会话 = agent.session
-  校验摘要(参数.summary, 配置.maxSummaryChars)
-  const start = 解析引用(参数.startRef, 'startRef')
-  const end = 解析引用(参数.endRef, 'endRef')
+  // 先做便宜的长度校验与范围校验，再校验摘要信息清单，保证报错顺序稳定。
+  断言摘要有效(参数.summary, { maxLength: 配置.maxSummaryChars })
+  const start = 解析引用(参数.startRef, 'startRef', 状态)
+  const end = 解析引用(参数.endRef, 'endRef', 状态)
   const 节点 = 会话.surface.nodes
   const 起索引 = 节点.indexOf(start)
   const 止索引 = 节点.indexOf(end)
   if (起索引 < 0 || 止索引 < 0) throw new Error('压缩范围中的消息引用已不存在于当前可见历史，请先调用 context_status 获取最新范围')
   if (止索引 < 起索引) throw new Error('压缩范围的结束位置不能早于开始位置')
   if (止索引 >= 保护起点(会话, 配置)) throw new Error('压缩范围触及最近消息保护区，请选择更早的历史')
+
+  // 幂等 NO-OP（上游 compress.ts:1971-1980）：整段都已被活动块覆盖、或落在
+  // 受保护工具上时，折叠不会产生任何内容——不报错、不写摘要，只提示模型
+  // 不要重发。注意：摘要节点本身是可折叠对象（b 引用就是 T2/T3 蒸馏），
+  // 因此这里不把摘要节点算作不可折。
+  const 覆盖 = new Set<number>()
+  for (const 块 of 状态.blocks) for (const 序号 of 块.shadowedSeqs) 覆盖.add(序号)
+  const 受保护 = 受保护节点集(会话, 配置)
+  let 可折节点 = 0
+  for (let 索引 = 起索引; 索引 <= 止索引; 索引++) {
+    const 序号 = 节点[索引]!
+    if (覆盖.has(序号)) continue
+    if (受保护.has(序号)) continue
+    可折节点++
+  }
+  if (可折节点 === 0) {
+    return { blockId: '', tier: 1, compressedTokens: 0, shadowedCount: 0, noop: true }
+  }
+
   const 原文字符 = 节点.slice(起索引, 止索引 + 1).reduce((总数, 序号) => 总数 + 消息文本(会话, 序号).length, 0)
-  if (原文字符 < 5000) throw new Error(`压缩范围只有 ${原文字符} 个字符，低于 5000；请合并相邻范围或保留原文`)
+  if (原文字符 < 配置.minCompressRange) {
+    throw new Error(`压缩范围只有 ${原文字符} 个字符，低于 ${配置.minCompressRange}；请合并相邻范围（见 context_status 的候选范围），或保留原文`)
+  }
+  const 摘要 = 断言摘要合格(参数.summary, {
+    maxLength: 配置.maxSummaryChars,
+    最少类别: 配置.minSummaryCategories,
+    强制清单: 配置.enforceSummaryChecklist,
+  })
   const 父块 = 状态块表(状态)
   const 直接父块号 = [...new Set(节点.slice(起索引, 止索引 + 1).map(序号 => 状态.byReplacementSeq[String(序号)]).filter((值): 值 is string => 值 !== undefined))]
   const tier = 推导层级(直接父块号.map(块号 => 父块.get(块号)).filter((块): 块 is NonNullable<typeof 块> => 块 !== undefined))
@@ -95,7 +112,7 @@ export async function 提交原生折叠(参数: {
     结果 = await compactSurfaceRegion({
       meter,
       summarize: async () => ({
-        summary: [{ type: 'text', text: `${摘要头}\n\n${参数.summary.trim()}` }],
+        summary: [{ type: 'text', text: `${摘要头}\n\n${摘要}` }],
         ...路由,
       }),
       recover: () => false,
@@ -120,5 +137,6 @@ export async function 提交原生折叠(参数: {
     tier,
     compressedTokens: 结果.shadowedTokenCount,
     shadowedCount: 结果.shadowedSeqs.length,
+    noop: false,
   }
 }
