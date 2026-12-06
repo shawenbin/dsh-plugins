@@ -1,12 +1,12 @@
 # dsh-plugins
 
-三个自用的 [DeepSeek Harness](https://github.com/deepseek-ai)（DSH）插件，现在开源出来。都按 DSH 的 bundle 约定打包（`package.json` 里的 `dsh.bundle.patch` + `cordis.patch.yml`），装进 profile 就能用，不启动后台进程、不监听端口、不读模型凭据。
+[DeepSeek Harness](https://github.com/deepseek-ai)（DSH）插件，现在开源出来。都按 DSH 的 bundle 约定打包（`package.json` 里的 `dsh.bundle.patch` + `cordis.patch.yml`），装进 profile 就能用，不启动后台进程、不监听端口。
 
-| 目录 | npm 包 | 作用 | 验证 |
-|---|---|---|---|
-| [`上下文`](上下文) | `dsh-lightweight-context` | 模型驱动的分层上下文管理：较早历史折叠为摘要，原文仍留在会话日志里，可检索恢复 | 47 项 `node:test` |
-| [`共享WorkBuddy记忆`](共享WorkBuddy记忆) | `dsh-workbuddy-shared-memory` | 让 DSH 与 WorkBuddy 桌面应用读写同一份记忆文件，两边共享一套用户级与项目级记忆 | 无自动化测试，靠真机联调 |
-| [`修改会话`](修改会话) | `dsh-session-editor` | 在会话界面上删除某一轮、改写某一轮并立即重新提问、删除整个会话或把它移到其它工作区 | 无自动化测试，靠真机操作 |
+| 目录                               | npm 包                         | 作用                                              | 验证               |
+| -------------------------------- | ----------------------------- | ----------------------------------------------- | ---------------- |
+| [`上下文`](上下文)                     | `dsh-lightweight-context`     | 模型驱动的分层上下文管理：较早历史折叠为摘要，原文仍留在会话日志里，可检索恢复         | 47 项 `node:test` |
+| [`共享WorkBuddy记忆`](共享WorkBuddy记忆) | `dsh-workbuddy-shared-memory` | 让 DSH 与 WorkBuddy 桌面应用读写同一份记忆文件，两边共享一套用户级与项目级记忆 | 无自动化测试，靠真机联调     |
+| [`修改会话`](修改会话)                   | `dsh-session-editor`          | 在会话界面上删除某一轮、改写某一轮并立即重新提问、删除整个会话或把它移到其它工作区       | 无自动化测试，靠真机操作     |
 
 ## 安装
 
@@ -74,14 +74,16 @@ npm pack --dry-run
 ├── 修改会话/                dsh-session-editor
 │   ├── 宿主.js 界面.js       Host 半与 Web 客户端半
 │   └── 读我.md              该包唯一的说明文档
-├── THIRD-PARTY-NOTICES.md   第三方出处、署名条款与商标说明
-└── LICENSE                  MIT
+├── 参与开发.md               代码约定、验证命令、不要提交的清单
+├── 发布清单.md               三个包的发布步骤与版本记录
+├── 第三方声明.md             第三方出处、署名条款与商标说明
+└── LICENSE                  MIT（英文原文，文件名为生态约定）
 ```
 
 本地另有 `统计视图/`（把 DSH 实验性 Statistics 面板挂到会话视图）与 `研究/`（调研归档），都不在开源范围内，已被 `.gitignore` 排除。
 
 ## 许可
 
-MIT，见 [LICENSE](LICENSE)。`上下文` 与 `共享WorkBuddy记忆` 分别改编或互操作于第三方作品，分发前请读 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)——尤其 `dsh-lightweight-context` 的上游带一条**附加署名条款**，要求在终端用户可见的产品里显著说明使用了 billion-context 并附链接。
+MIT，见 [LICENSE](LICENSE)。`上下文` 与 `共享WorkBuddy记忆` 分别改编或互操作于第三方作品，分发前请读 [第三方声明.md](第三方声明.md)——尤其 `dsh-lightweight-context` 的上游带一条**附加署名条款**，要求在终端用户可见的产品里显著说明使用了 billion-context 并附链接。
 
 本项目与 DeepSeek、腾讯均无隶属关系，非官方项目。
