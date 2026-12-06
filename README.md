@@ -28,7 +28,7 @@ pnpm add dsh-lightweight-context
 
 ## 版本要求
 
-三个包都声明 `engines.dsh: "^0.2.2-rc.5"`，即在 DSH `0.2.2-rc.5` 上开发验证、允许后续 `0.2.x`。DSH 安装时会读这个字段（没有时回退到 `peerDependencies` 里的 `@deepseek-ai/*` 范围），不满足会拒绝安装。跨小版本升级前请先跑各自的验证（见下）。
+三个包都声明 `engines.dsh: "^0.2.2-rc.5"`，即在 DSH `0.2.2-rc.5` 上开发验证、允许后续 `0.2.x`；同时都要求 Node `>=24.9.0`（`engines.node`）。DSH 安装时会读这两个字段（`engines.dsh` 缺失时回退到 `peerDependencies` 里的 `@deepseek-ai/*` 范围），不满足会拒绝安装。跨小版本升级前请先跑各自的验证（见下）。
 
 ## 开发
 
@@ -76,7 +76,6 @@ npm pack --dry-run
 │   └── 读我.md              该包唯一的说明文档
 ├── 参与开发.md               代码约定、验证命令、不要提交的清单
 ├── 发布清单.md               三个包的发布步骤与版本记录
-├── 第三方声明.md             第三方出处、署名条款与商标说明
 └── LICENSE                  MIT（英文原文，文件名为生态约定）
 ```
 
@@ -84,6 +83,6 @@ npm pack --dry-run
 
 ## 许可
 
-MIT，见 [LICENSE](LICENSE)。`上下文` 与 `共享WorkBuddy记忆` 分别改编或互操作于第三方作品，分发前请读 [第三方声明.md](第三方声明.md)——尤其 `dsh-lightweight-context` 的上游带一条**附加署名条款**，要求在终端用户可见的产品里显著说明使用了 billion-context 并附链接。
+MIT，见 [LICENSE](LICENSE)。`上下文` 与 `共享WorkBuddy记忆` 分别改编或互操作于第三方作品：`dsh-lightweight-context` 的上游带一条**附加署名条款**，要求在终端用户可见的产品里显著说明使用了 billion-context 并附链接，原文见 [上下文/许可与来源.md](上下文/许可与来源.md)；`共享WorkBuddy记忆` 只遵循对方已落盘的文件约定，不含其源代码或资源。
 
 本项目与 DeepSeek、腾讯均无隶属关系，非官方项目。

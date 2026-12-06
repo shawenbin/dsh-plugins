@@ -19,7 +19,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '24'
       - run: npm install --no-audit --no-fund
       - run: npm run verify
       - name: 检查发布内容
@@ -35,7 +35,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '24'
       - run: npm install --no-audit --no-fund
       - name: 语法与导入自检
         run: |
@@ -54,11 +54,14 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '24'
+      # 0.3.6 起 轮次导航.js 直接 import 'zod'（与 DSH 内置版本一致），干净检出必须先装依赖。
+      - run: npm install --no-audit --no-fund
       - name: 语法与导入自检
         run: |
-          node --check 宿主.js
-          node --check 界面.js
+          npm run check
           node -e "import('./宿主.js').then(m => { if (typeof m.apply !== 'function') { process.exit(1) } console.log('宿主.js 可加载：', m.name) })"
+      - name: 单元测试
+        run: npm test
       - name: 检查发布内容
         run: npm pack --dry-run
