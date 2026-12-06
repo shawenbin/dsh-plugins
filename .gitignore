@@ -40,6 +40,9 @@ desktop.ini
 # 本机诊断现场（ACL 恢复技能产出）
 acl-recovery/
 
+# 本机发布脚本（引用本机凭据路径，不入库）
+开源发布.ps1
+
 # 本机逆向/探针产物
 上下文/.asar*
 上下文/.ws-service.ts
