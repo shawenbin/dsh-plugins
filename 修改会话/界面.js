@@ -4,799 +4,539 @@ window.__ModuleLoader__.load({
     const React = require('react');
     const h = React.createElement;
 
-    const 文案 = {
-      删除: '删除这一轮对话',
-      编辑: '编辑后立即重新提问',
-      确认删除: '再次点击确认删除',
+    // 与 Host 远程.js 相同的 direct contribution。Unary 调用的参数/结果由 Host
+    // 严格校验；Client 的 codec 只负责满足挂载契约，不在发送前复制业务校验。
+    const 请求Schema = {
+      type: 'object',
+      properties: {
+        op: { type: 'string', enum: ['round-info', 'delete-round', 'edit-round', 'delete-session', 'move-session'] },
+        requestId: { type: 'string' }, sessionId: { type: 'string' }, messageId: { type: 'string' },
+        text: { type: 'string' }, workspaceId: { type: 'string' }, clientTimeZone: { type: 'string' },
+      },
+      required: ['op', 'sessionId'], additionalProperties: true,
     };
+    const 结果Schema = {
+      oneOf: [
+        { type: 'object', properties: { ok: { const: true }, value: { type: 'object' } }, required: ['ok', 'value'], additionalProperties: true },
+        {
+          type: 'object',
+          properties: {
+            ok: { const: false },
+            error: {
+              type: 'object', properties: { code: { type: 'string' }, message: { type: 'string' } },
+              required: ['code', 'message'], additionalProperties: true,
+            },
+          },
+          required: ['ok', 'error'], additionalProperties: true,
+        },
+      ],
+    };
+    const 编解码 = (typeSymbol, jsonSchema) => ({
+      mode: 'strict', typeSymbol, jsonSchema, create: () => ({ parse: (值) => 值 }),
+    });
+    const 请求编解码 = 编解码('dsh-session-editor#ExecuteRequest', 请求Schema);
+    const 结果编解码 = 编解码('dsh-session-editor#ExecuteResult', 结果Schema);
+    const 远程贡献 = {
+      package: 'dsh-session-editor',
+      descriptors: [{
+        id: 'dsh-session-editor#sessionEditor/execute', service: 'sessionEditor',
+        namespace: 'sessionEditor', method: 'execute',
+        description: 'Read or mutate Session history without writing transport events into that history.',
+        invocation: { kind: 'direct' },
+        parameters: [{ name: 'request', wire: 'request', source: 'json', codec: 请求编解码, strictCodec: 请求编解码 }],
+        result: 结果编解码,
+      }],
+    };
+
+    async function 调用宿主(ctx, 载荷) {
+      // mutation 不设置备用通道：传输结果未知时换通道重发可能重复修改历史。
+      const 回复 = await ctx.remote.sessionEditor.execute(载荷);
+      if (!回复 || typeof 回复.ok !== 'boolean') throw new Error('Host 返回了无法识别的响应');
+      if (!回复.ok) throw new Error(String(回复.error?.message || 回复.error?.code || '请求失败'));
+      const 业务 = 回复.value;
+      if (!业务 || typeof 业务.ok !== 'boolean') throw new Error('Host 返回了无效的业务响应');
+      if (!业务.ok) {
+        const 错误 = new Error(String(业务.error?.message || '操作失败'));
+        错误.code = String(业务.error?.code || 'operation-failed');
+        错误.details = 业务.error?.details;
+        throw 错误;
+      }
+      return 业务.value;
+    }
+
+    function 请求标识() {
+      if (globalThis.crypto && typeof globalThis.crypto.randomUUID === 'function') return globalThis.crypto.randomUUID();
+      return 'session-editor-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
+    }
 
     const 图标 = {
-      编辑: '<svg viewBox="0 0 16 16" width="22" height="22" fill="none" stroke="currentColor"'
-        + ' stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round">'
-        + '<path d="M11.2 2.4a1.45 1.45 0 0 1 2.05 2.05L5.4 12.3l-2.75.6.6-2.75z"/></svg>',
-      删除: '<svg viewBox="0 0 16 16" width="22" height="22" fill="none" stroke="currentColor"'
-        + ' stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round">'
-        + '<path d="M2.6 4.4h10.8M6.2 4.4V2.9h3.6v1.5M4 4.4l.65 8.3h6.7L12 4.4M6.6 6.9v3.4M9.4 6.9v3.4"/></svg>',
-      菜单删除: '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor"'
-        + ' stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round">'
-        + '<path d="M2.6 4.4h10.8M6.2 4.4V2.9h3.6v1.5M4 4.4l.65 8.3h6.7L12 4.4M6.6 6.9v3.4M9.4 6.9v3.4"/></svg>',
-      菜单移动: '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor"'
-        + ' stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round">'
-        + '<path d="M2.4 8h8.6M8.2 4.9 11.3 8l-3.1 3.1"/><path d="M13.6 3.4v9.2"/></svg>',
+      编辑: '<svg viewBox="0 0 16 16" style="width:calc(17px + var(--dsh-content-font-delta, 0px));height:calc(17px + var(--dsh-content-font-delta, 0px));display:block" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M11.2 2.4a1.45 1.45 0 0 1 2.05 2.05L5.4 12.3l-2.75.6.6-2.75z"/></svg>',
+      删除: '<svg viewBox="0 0 16 16" style="width:calc(17px + var(--dsh-content-font-delta, 0px));height:calc(17px + var(--dsh-content-font-delta, 0px));display:block" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M2.6 4.4h10.8M6.2 4.4V2.9h3.6v1.5M4 4.4l.65 8.3h6.7L12 4.4M6.6 6.9v3.4M9.4 6.9v3.4"/></svg>',
+      菜单删除: '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M2.6 4.4h10.8M6.2 4.4V2.9h3.6v1.5M4 4.4l.65 8.3h6.7L12 4.4M6.6 6.9v3.4M9.4 6.9v3.4"/></svg>',
+      菜单移动: '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M2.4 8h8.6M8.2 4.9 11.3 8l-3.1 3.1"/><path d="M13.6 3.4v9.2"/></svg>',
     };
 
-    const 行容器样式 = {
-      display: 'inline-flex',
-      alignItems: 'center',
-      // 原生 .actions 的兄弟间距是 8px（MessageIconActions.module.css 的 gap）
-      gap: '8px',
-      order: '-1',
-    };
-
-    /** 与原生图标行同规格的按钮外观（28px 方形、6px 内边距、圆角、悬停变色）。 */
     const 图标按钮样式 = {
-      display: 'inline-flex',
-      alignItems: 'center',
-      justifyContent: 'center',
+      display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
       width: 'calc(28px + var(--dsh-content-font-delta, 0px))',
       height: 'calc(28px + var(--dsh-content-font-delta, 0px))',
-      padding: '6px',
-      border: 'none',
-      borderRadius: 'var(--dsw-radius-sm)',
-      background: 'transparent',
-      color: 'var(--dsw-alias-label-tertiary)',
-      cursor: 'pointer',
+      padding: '6px', border: 'none', borderRadius: 'var(--dsw-radius-sm)',
+      background: 'transparent', color: 'var(--dsw-alias-label-tertiary)', cursor: 'pointer',
     };
-
-    /** 编辑面板：贴着图标行向上弹出，限制在聊天列宽度内，避免压到左侧会话列表。 */
-    const 编辑面板样式 = {
-      position: 'absolute',
-      bottom: 'calc(100% + 8px)',
-      right: 0,
-      zIndex: 1000,
-      width: 'min(520px, calc(100vw - 380px))',
-      maxWidth: 'calc(100vw - 380px)',
-      maxHeight: '60vh',
-      overflow: 'auto',
-      padding: '10px',
-      border: '1px solid var(--dsw-alias-border-l2)',
-      borderRadius: 'var(--dsw-radius-md, 8px)',
-      background: 'var(--dsw-alias-bg-base)',
-      boxShadow: 'var(--dsw-elevation-panel, 0 8px 24px rgba(0, 0, 0, 0.28))',
-      textAlign: 'left',
-    };
-
-    const 文本域样式 = {
-      width: '100%',
-      boxSizing: 'border-box',
-      resize: 'vertical',
-      padding: '8px',
-      font: 'inherit',
-      fontSize: 'var(--dsh-content-font-size-secondary, 13px)',
-      lineHeight: 1.5,
-      color: 'var(--dsw-alias-label-primary)',
-      border: '1px solid var(--dsw-alias-border-l2)',
-      borderRadius: 'var(--dsw-radius-sm)',
-      background: 'var(--dsw-alias-bg-base)',
-    };
-
     const 次要按钮样式 = {
-      padding: '5px 12px',
-      border: '1px solid var(--dsw-alias-border-l2)',
-      borderRadius: 'var(--dsw-radius-sm)',
-      background: 'transparent',
-      color: 'var(--dsw-alias-label-secondary)',
-      cursor: 'pointer',
+      padding: '6px 13px', border: '1px solid var(--dsw-alias-border-l2)',
+      borderRadius: 'var(--dsw-radius-sm)', background: 'transparent',
+      color: 'var(--dsw-alias-label-secondary)', cursor: 'pointer', font: 'inherit',
     };
-
     const 主要按钮样式 = {
-      ...次要按钮样式,
-      border: 'none',
-      // 不依赖可能缺失/低对比度的主题 token，保证文字始终可读。
-      background: '#2563eb',
-      color: '#ffffff',
-      fontWeight: 600,
+      ...次要按钮样式, border: '1px solid var(--dsw-alias-brand-primary)',
+      background: 'var(--dsw-alias-brand-primary)', color: 'var(--dsw-alias-bg-overlay)', fontWeight: 600,
     };
-
     const 危险按钮样式 = {
-      ...次要按钮样式,
-      border: 'none',
-      background: 'var(--dsw-alias-label-error, #d93025)',
-      color: '#fff',
+      ...次要按钮样式, border: '1px solid var(--dsw-alias-state-error-primary)',
+      background: 'var(--dsw-alias-state-error-primary)', color: 'var(--dsw-alias-bg-overlay)',
     };
-
-    /** 行内错误提示：不使用 window.alert（桌面渲染器里会被静默吞掉）。 */
-    const 错误样式 = {
-      position: 'absolute',
-      bottom: 'calc(100% + 6px)',
-      right: 0,
-      zIndex: 31,
-      maxWidth: '360px',
-      padding: '6px 8px',
-      borderRadius: 'var(--dsw-radius-sm)',
-      background: 'var(--dsw-alias-label-error, #d93025)',
-      color: '#fff',
-      fontSize: '12px',
-      lineHeight: 1.4,
-      whiteSpace: 'pre-wrap',
+    const 文本域样式 = {
+      width: '100%', boxSizing: 'border-box', resize: 'vertical', padding: '8px',
+      font: 'inherit', fontSize: 'var(--dsh-content-font-size-secondary, 13px)', lineHeight: 1.5,
+      color: 'var(--dsw-alias-label-primary)', border: '1px solid var(--dsw-alias-border-l2)',
+      borderRadius: 'var(--dsw-radius-sm)', background: 'var(--dsw-alias-bg-base)',
     };
+    const 错误样式 = { color: 'var(--dsw-alias-state-error-primary)', fontSize: '12px', lineHeight: 1.5, whiteSpace: 'pre-wrap' };
 
-    /** 行内删除确认条。 */
-    const 确认条样式 = {
-      position: 'absolute',
-      bottom: 'calc(100% + 6px)',
-      right: 0,
-      zIndex: 30,
-      display: 'flex',
-      alignItems: 'center',
-      gap: '8px',
-      padding: '6px 8px',
-      border: '1px solid var(--dsw-alias-border-l2)',
-      borderRadius: 'var(--dsw-radius-sm)',
-      background: 'var(--dsw-alias-bg-base)',
-      boxShadow: 'var(--dsw-elevation-panel)',
-      whiteSpace: 'nowrap',
-    };
-
-    /** 带悬停反馈的图标按钮。 */
     function 图标按钮(属性) {
-      const [悬停中, 设置悬停] = React.useState(false);
+      const [悬停, 设置悬停] = React.useState(false);
       const 启用 = !属性.禁用;
-      const 样式 = {
-        ...图标按钮样式,
-        background: 悬停中 && 启用 ? 'var(--dsw-alias-interactive-bg-hover)' : 'transparent',
-        color: 悬停中 && 启用 ? 'var(--dsw-alias-label-secondary)' : 'var(--dsw-alias-label-tertiary)',
-        ...(启用 ? {} : { opacity: '0.5', cursor: 'default' }),
-      };
       return h('button', {
-        type: 'button',
-        title: 属性.标题,
-        'aria-label': 属性.标题,
-        style: 样式,
-        disabled: 属性.禁用,
-        onClick: 属性.点击,
-        onMouseEnter: () => 设置悬停(true),
-        onMouseLeave: () => 设置悬停(false),
+        type: 'button', title: 属性.标题, 'aria-label': 属性.标题,
+        disabled: 属性.禁用, onClick: 属性.点击,
+        onMouseEnter: () => 设置悬停(true), onMouseLeave: () => 设置悬停(false),
+        style: {
+          ...图标按钮样式,
+          background: 悬停 && 启用 ? 'var(--dsw-alias-interactive-bg-hover)' : 'transparent',
+          color: 悬停 && 启用 ? 'var(--dsw-alias-label-secondary)' : 'var(--dsw-alias-label-tertiary)',
+          ...(启用 ? {} : { opacity: 0.4, cursor: 'default' }),
+        },
         dangerouslySetInnerHTML: { __html: 属性.图形 },
       });
     }
 
-    /** 通过斜杠命令通道调用一次 Host 侧操作。 */
-    async function 调用宿主(ctx, 会话ID, 载荷) {
-      const 命令行 = '/se ' + encodeURIComponent(JSON.stringify(载荷));
-      const 执行命令 = ctx.remote && ctx.remote.commands && ctx.remote.commands.execute;
-      if (typeof 执行命令 === 'function') {
-        try {
-          const 结果 = await 执行命令(会话ID, 命令行, []);
-          if (结果 && typeof 结果 === 'object' && 'ok' in 结果) {
-            if (!结果.ok) {
-              const 失败 = 结果.error || {};
-              return { kind: 'error', text: String(失败.message || 失败.code || '请求失败') };
-            }
-            const 执行结果 = 结果.value && 结果.value.result;
-            if (!执行结果) {
-              return { kind: 'error', text: 'Host 没有执行该命令（命令未注册、被策略拒绝，或会话不是活动状态）' };
-            }
-            return 执行结果;
-          }
-          if (结果 && typeof 结果 === 'object' && 'result' in 结果) return 结果.result;
-          if (结果 === undefined || 结果 === null) {
-            return { kind: 'error', text: 'Host 没有执行该命令（未找到 se 命令）' };
-          }
-        } catch {
-          // 落到下面的会话门面备用通道。
-        }
-      }
-      const 绑定 = ctx.sessions && ctx.sessions.binding && ctx.sessions.binding(会话ID);
-      const 会话 = 绑定 && 绑定.session;
-      if (!会话 || typeof 会话.command !== 'function') {
-        return { kind: 'error', text: '无法连到 Host' };
-      }
-      try {
-        const 命令结果 = await 会话.command(命令行);
-        if (命令结果 && 命令结果.ok === false) {
-          const 失败 = 命令结果.error || {};
-          return { kind: 'error', text: String(失败.message || 失败.code || '会话命令执行失败') };
-        }
-        const 值 = 命令结果 && 命令结果.value;
-        if (值 && 值.matched === false) {
-          return { kind: 'error', text: 'Host 上没有找到 se 命令（matched=false）' };
-        }
-        return { kind: 'success' };
-      } catch (错误) {
-        return { kind: 'error', text: String((错误 && 错误.message) || 错误) };
-      }
-    }
+    /** 每个 Session 的删除区间只落在该窗口的事件对象上，不共享 UUID/time 黑名单。 */
+    function 创建隐藏管理器() {
+      const 隐藏事件 = new WeakSet();
+      const 会话 = new Map();
+      const 旧命令 = new Set();
+      let 隐藏注销 = null;
+      let 重建待排 = false;
+      let 当前ctx = null;
 
-    /**
-     * 被删除的消息标识（UUID 全局唯一）。客户端的讲义是 append-only 的：
-     * Host 的 surfaceOp 替换只影响模型上下文，不会删掉聊天界面里的旧行。
-     * 这里注册一个“隐藏定义”，在 chat 目标上独占这些事件并返回空节点，
-     * 于是重建时对应行不再生成；标识/时间戳持久化到 localStorage，刷新后仍隐藏。
-     */
-    const 已删消息标识 = new Set();
-    /** 被删轮次内所有事件的 time（毫秒级全局唯一），用于隐藏工具、过程、完成状态等非消息行。 */
-    const 已删事件时间 = new Set();
-    /** 本插件内部 `se` 命令的 commandId；这些传输命令不应显示成聊天记录里的命令行。 */
-    const 内部命令 = new Set();
-    const 已删存储键 = 'session-editor.deleted-messages';
-    const 已删时间键 = 'session-editor.deleted-times';
-    try {
-      const 已存 = JSON.parse(localStorage.getItem(已删存储键) || '[]');
-      if (Array.isArray(已存)) {
-        for (const 标识 of 已存) if (typeof 标识 === 'string') 已删消息标识.add(标识);
+      const 定义 = {
+        kind: 'session-editor.hidden-message', target: 'chat',
+        match(event) {
+          // 仅兼容旧版传输留下的事件；新版 RPC 不再产生 command/run/done。
+          if (event.type === 'command/run' && event.data?.name === 'se') {
+            const id = String(event.data.commandId ?? '');
+            if (id) 旧命令.add(id);
+            return { id: 'session-editor-old-command-' + id, role: 'start', exclusive: true };
+          }
+          if (event.type === 'command/done' && 旧命令.has(String(event.data?.commandId))) {
+            const id = String(event.data.commandId);
+            旧命令.delete(id);
+            return { id: 'session-editor-old-command-' + id, role: 'start', exclusive: true };
+          }
+          if (!隐藏事件.has(event)) return null;
+          return { id: 'session-editor-hidden-' + event.seq + '-' + event.time, role: 'start', exclusive: true };
+        },
+        start: (_context, match) => ({ seq: match.event.seq }),
+        update: (context) => context.state,
+        buildViewNode: () => null,
+      };
+      function 注册(ctx) {
+        当前ctx = ctx;
+        if (隐藏注销 === null) 隐藏注销 = ctx.uiConversation.events.register(定义);
       }
-      const 已存时间 = JSON.parse(localStorage.getItem(已删时间键) || '[]');
-      if (Array.isArray(已存时间)) {
-        for (const 时间 of 已存时间) if (typeof 时间 === 'number') 已删事件时间.add(时间);
+      function 安排重建() {
+        if (重建待排 || 当前ctx === null) return;
+        重建待排 = true;
+        queueMicrotask(() => {
+          重建待排 = false;
+          const ctx = 当前ctx;
+          if (ctx === null) return;
+          if (隐藏注销 !== null) { try { 隐藏注销(); } catch { /* 已释放 */ } }
+          隐藏注销 = null;
+          注册(ctx);
+        });
       }
-    } catch {
-      // 本地存储不可用时只影响刷新后的隐藏持久性。
-    }
+      const 事件 = (项) => (项 && 项.event) || 项;
+      const 消息载荷 = (event) => event?.data;
+      const 是替换 = (event) => event?.type === 'user/message'
+        && String(消息载荷(event)?.id ?? '').startsWith('session-editor-')
+        && (消息载荷(event)?.source?.sessionEditor?.version === 1
+          || (event.surfaceOp !== 'append' && event.surfaceOp?.op === 'replace'));
+      const 是墓碑 = (event) => {
+        if (!是替换(event)) return false;
+        const 消息 = 消息载荷(event);
+        if (消息?.source?.sessionEditor?.tombstone === true) return true;
+        // 兼容 0.3.x 已写入的用户占位气泡；编辑后的正常提问不能隐藏。
+        return event.type === 'user/message' && (消息?.content || []).some((块) =>
+          块?.type === 'text' && 块.text === '（这一轮对话已被用户删除，不要再引用它。）');
+      };
 
-    const 隐藏定义 = {
-      kind: 'session-editor.hidden-message',
-      target: 'chat',
-      match(event) {
-        // 内部 `se` 命令只是界面到 Host 的传输通道，不生成聊天行。
-        if (event.type === 'command/run' && event.data && event.data.name === 'se') {
-          const 命令ID = String(event.data.commandId ?? '');
-          if (命令ID !== '') 内部命令.add(命令ID);
-          return { id: 'session-editor-hidden-command-' + 命令ID, role: 'start', exclusive: true };
+      function 完整区间(events, replacement) {
+        const 操作 = replacement.surfaceOp;
+        const 元数据 = 消息载荷(replacement)?.source?.sessionEditor;
+        if (元数据?.version === 1 && Number.isSafeInteger(元数据.startSeq) && Number.isSafeInteger(元数据.endSeq)) {
+          return { startSeq: 元数据.startSeq, endSeq: 元数据.endSeq };
         }
-        if (event.type === 'command/done' && event.data && 内部命令.has(String(event.data.commandId))) {
-          return { id: 'session-editor-hidden-command-' + event.data.commandId, role: 'start', exclusive: true };
-        }
-        // 被删轮次里的一切事件（含工具调用/结果、step/turn 过程、完成用时）按时间戳整体隐藏。
-        if (typeof event.time === 'number' && 已删事件时间.has(event.time)) {
-          return { id: 'session-editor-hidden-time-' + event.time, role: 'start', exclusive: true };
-        }
-        if (event.surfaceOp !== 'append') return null;
-        let 标识;
-        if (event.type === 'user/message') 标识 = event.data && event.data.id;
-        else if (event.type === 'assistant/message') 标识 = event.data && event.data.message && event.data.message.id;
-        if (typeof 标识 !== 'string' || !已删消息标识.has(标识)) return null;
-        return { id: 'session-editor-hidden-' + 标识, role: 'start', exclusive: true };
-      },
-      start: (_context, match) => ({ seq: match.event.seq }),
-      update: (context) => context.state,
-      buildViewNode: () => null,
-    };
-    let 隐藏注销 = null;
-    function 注册隐藏(ctx) {
-      try {
-        if (隐藏注销 === null && ctx.uiConversation && ctx.uiConversation.events
-          && typeof ctx.uiConversation.events.register === 'function') {
-          隐藏注销 = ctx.uiConversation.events.register(隐藏定义);
-        }
-      } catch (错误) {
-        console.error('[session-editor] 隐藏定义注册失败', 错误);
-      }
-    }
-    /** 记下被删轮次的标识与时间戳，并触发一次定义重建，让已渲染的节点立即消失。 */
-    function 隐藏已删消息(ctx, 删除信息) {
-      const 标识列表 = (删除信息 && 删除信息.ids) || [];
-      const 时间列表 = (删除信息 && 删除信息.times) || [];
-      let 变化 = false;
-      for (const 标识 of 标识列表) {
-        if (typeof 标识 === 'string' && !已删消息标识.has(标识)) {
-          已删消息标识.add(标识);
-          变化 = true;
-        }
-      }
-      for (const 时间 of 时间列表) {
-        if (typeof 时间 === 'number' && !已删事件时间.has(时间)) {
-          已删事件时间.add(时间);
-          变化 = true;
-        }
-      }
-      if (!变化) return;
-      try {
-        localStorage.setItem(已删存储键, JSON.stringify([...已删消息标识]));
-        localStorage.setItem(已删时间键, JSON.stringify([...已删事件时间]));
-      } catch {
-        // 写不进去时仅失去刷新后的隐藏持久性。
-      }
-      if (隐藏注销 !== null) {
-        try { 隐藏注销(); } catch { /* 旧定义已经释放 */ }
-        隐藏注销 = null;
-      }
-      注册隐藏(ctx);
-    }
-    /** 把 Host 回来的一轮结构（删除和改写共用）解析成整轮隐藏所需的信息。 */
-    function 解析整轮(结果) {
-      try {
-        const 值 = JSON.parse(String((结果 && 结果.text) || ''));
+        if (操作 === undefined || 操作 === 'append' || 操作.op !== 'replace') return undefined;
+        // 兼容 v0.1 替换事件：surface 区间不是整轮区间时，用同 turn 事件补齐。
+        const 表面 = events.filter((event) => event.seq >= 操作.startSeq && event.seq <= 操作.endSeq);
+        const 轮次 = new Set(表面.map((event) => event.data?.turn).filter((turn) => typeof turn === 'number'));
+        if (轮次.size !== 1) return { startSeq: 操作.startSeq, endSeq: 操作.endSeq };
+        const turn = 轮次.values().next().value;
+        const 相关 = events.filter((event) => (event.seq >= 操作.startSeq && event.seq <= 操作.endSeq) || event.data?.turn === turn);
         return {
-          ids: Array.isArray(值.ids) ? 值.ids : [],
-          times: Array.isArray(值.times) ? 值.times : [],
-          prompt: typeof 值.prompt === 'string' ? 值.prompt : '',
-          messageId: typeof 值.messageId === 'string' ? 值.messageId : undefined,
-          sessionId: typeof 值.sessionId === 'string' ? 值.sessionId : undefined,
-          prompts: Array.isArray(值.prompts) ? 值.prompts : [],
+          startSeq: Math.min(...相关.map((event) => event.seq), 操作.startSeq),
+          endSeq: Math.max(...相关.map((event) => event.seq), 操作.endSeq),
         };
-      } catch {
-        return { ids: [], times: [], prompt: '', prompts: [] };
       }
-    }
-
-    /** 已知的轮次原文：按助手回答的消息 id 记录，供编辑面板预填与刷新后恢复。 */
-    const 已知原文 = new Map();
-    const 原文存储键 = 'session-editor.round-prompts';
-    try {
-      const 已存原文 = JSON.parse(localStorage.getItem(原文存储键) || '{}');
-      if (已存原文 !== null && typeof 已存原文 === 'object') {
-        for (const [标识, 文本] of Object.entries(已存原文)) {
-          if (typeof 文本 === 'string') 已知原文.set(标识, 文本);
-        }
-      }
-    } catch {
-      // 本地存储不可用时仅影响刷新后的预填。
-    }
-    function 取已记原文(消息标识) {
-      return 已知原文.get(消息标识) || '';
-    }
-    function 记住原文(消息标识, 原文) {
-      if (typeof 消息标识 !== 'string' || 原文 === '' || 已知原文.get(消息标识) === 原文) return;
-      已知原文.set(消息标识, 原文);
-      try {
-        localStorage.setItem(原文存储键, JSON.stringify(Object.fromEntries(已知原文)));
-      } catch {
-        // 写不进去时仅失去刷新后的预填。
-      }
-    }
-
-    /** 每个会话只补齐一次时间戳（刷新后重新补齐）。 */
-    const 已补齐会话 = new Set();
-    async function 补齐被删时间戳(ctx, 会话ID) {
-      if (typeof 会话ID !== 'string' || 已补齐会话.has(会话ID)) return;
-      已补齐会话.add(会话ID);
-      if (已删消息标识.size === 0) return;
-      try {
-        const 结果 = await 调用宿主(ctx, 会话ID, { op: 'deleted-times', sessionId: 会话ID });
-        if (!结果 || 结果.kind !== 'success') return;
-        const 值 = JSON.parse(String(结果.text || ''));
-        if (Array.isArray(值.prompts)) {
-          for (const 条目 of 值.prompts) {
-            if (条目 && typeof 条目.id === 'string' && typeof 条目.prompt === 'string') 记住原文(条目.id, 条目.prompt);
+      function 同步(ctx, sessionId) {
+        const 状态 = 会话.get(sessionId);
+        const source = 状态?.source;
+        if (!状态 || !source) return;
+        const 窗口 = source.getSnapshot();
+        if (状态.revision === 窗口.revision) return;
+        // 普通流式 append 只扫描新增项；只有新 replacement 或整窗变化才重建索引。
+        if (状态.revision >= 0 && 窗口.change?.kind === 'append') {
+          const 新增 = (窗口.change.entries || []).map(事件).filter(Boolean);
+          if (!新增.some(是替换)) {
+            let 变化 = false;
+            for (const event of 新增) {
+              if (!状态.ranges.some((范围) => event.seq >= 范围.startSeq && event.seq <= 范围.endSeq)) continue;
+              if (!状态.targets.has(event)) { 状态.targets.add(event); 隐藏事件.add(event); 变化 = true; }
+            }
+            状态.revision = 窗口.revision;
+            if (变化) 安排重建();
+            return;
           }
         }
-        if (Array.isArray(值.times) && 值.times.length > 0) {
-          隐藏已删消息(ctx, { ids: [], times: 值.times });
+        const events = (窗口.entries || []).map(事件).filter((event) => event && typeof event === 'object');
+        const replacements = events.filter(是替换);
+        const ranges = replacements.map((replacement) => 完整区间(events, replacement)).filter((范围) => 范围 !== undefined);
+        // 删除墓碑本身也不进入聊天；正常编辑 replacement 仍作为新提问显示。
+        const 新目标 = new Set(replacements.filter(是墓碑));
+        for (const event of events) {
+          if (ranges.some((范围) => event.seq >= 范围.startSeq && event.seq <= 范围.endSeq)) 新目标.add(event);
         }
-      } catch {
-        // 补齐失败时保持现状，不阻塞界面。
+        for (const event of 状态.targets) if (!新目标.has(event)) 隐藏事件.delete(event);
+        for (const event of 新目标) 隐藏事件.add(event);
+        状态.targets = 新目标;
+        状态.ranges = ranges;
+        状态.revision = 窗口.revision;
+        安排重建();
       }
-    }
-
-    function 取会话(ctx, 会话ID) {
-      const 绑定 = ctx.sessions && ctx.sessions.binding && ctx.sessions.binding(会话ID);
-      return (绑定 && 绑定.session) || undefined;
-    }
-
-    /** 从一段已加载窗口里取纯文本。 */
-    function 内容文本(内容) {
-      if (!Array.isArray(内容)) return '';
-      return 内容.filter((块) => 块 && 块.type === 'text' && typeof 块.text === 'string')
-        .map((块) => 块.text)
-        .join('\n');
-    }
-
-    /**
-     * 读出当前已加载窗口里的“回答 id → 该轮提问原文”。
-     * 只用本地快照，不发任何命令，因此不会在会话日志里留下记录。
-     */
-    async function 记录已加载消息(ctx, 会话ID) {
-      const 结果 = new Map();
-      try {
-        const 绑定 = ctx.sessions && ctx.sessions.binding && ctx.sessions.binding(会话ID);
-        const 源 = 绑定 && 绑定.eventSource;
-        if (源 === undefined) return 结果;
-        const 窗口 = typeof 源.getSnapshot === 'function' ? 源.getSnapshot() : undefined;
-        const 条目 = (窗口 && 窗口.entries) || [];
-        let 提问 = '';
-        for (const 项 of 条目) {
-          const 事件 = (项 && 项.event) || 项;
-          if (!事件 || typeof 事件 !== 'object') continue;
-          if (事件.type === 'turn/start') { 提问 = ''; continue; }
-          if (事件.type === 'user/message') {
-            const 消息 = 事件.data && (事件.data.message || 事件.data);
-            const 文本 = 内容文本(消息 && 消息.content);
-            if (文本 !== '' && !提问) 提问 = 文本;
-            continue;
+      return {
+        注册,
+        watch(ctx, sessionId) {
+          const source = ctx.sessions.binding(sessionId)?.eventSource;
+          const 旧状态 = 会话.get(sessionId);
+          if (旧状态?.source === source) { 同步(ctx, sessionId); return; }
+          try { 旧状态?.unsubscribe?.(); } catch { /* 旧 binding 已释放 */ }
+          for (const event of 旧状态?.targets || []) 隐藏事件.delete(event);
+          const 状态 = { source, revision: -1, targets: new Set(), ranges: [], unsubscribe: undefined };
+          会话.set(sessionId, 状态);
+          状态.unsubscribe = source?.subscribe(() => 同步(ctx, sessionId));
+          同步(ctx, sessionId);
+        },
+        隐藏范围(sessionId, startSeq, endSeq) {
+          const 状态 = 会话.get(sessionId);
+          if (!状态) return;
+          if (!状态.ranges.some((范围) => 范围.startSeq === startSeq && 范围.endSeq === endSeq)) {
+            状态.ranges.push({ startSeq, endSeq });
           }
-          if (事件.type === 'assistant/message' && 提问 !== '') {
-            const 标识 = 事件.data && 事件.data.message && 事件.data.message.id;
-            if (typeof 标识 === 'string') 结果.set(标识, { prompt: 提问 });
+          const binding = 当前ctx?.sessions.binding(sessionId);
+          const events = (binding?.eventSource.getSnapshot().entries || []).map(事件);
+          let 变化 = false;
+          for (const event of events) {
+            if (event.seq < startSeq || event.seq > endSeq || 状态.targets.has(event)) continue;
+            状态.targets.add(event); 隐藏事件.add(event); 变化 = true;
           }
-        }
-      } catch (错误) {
-        console.error('[session-editor] 读取本地窗口失败', 错误);
-      }
-      return 结果;
+          if (变化) 安排重建();
+        },
+        清理() {
+          if (隐藏注销 !== null) { try { 隐藏注销(); } catch { /* 已释放 */ } }
+          隐藏注销 = null;
+          for (const 状态 of 会话.values()) { try { 状态.unsubscribe?.(); } catch { /* 已释放 */ } }
+          会话.clear(); 旧命令.clear(); 当前ctx = null;
+        },
+        // 测试只读出口，不参与运行逻辑。
+        _state: (sessionId) => 会话.get(sessionId),
+      };
     }
 
-    /**
-     * 助手回答图标行里的编辑/删除按钮（assistant-actions 座位，与复制、点赞同一行）。
-     * Client 上下文必须显式传入：座位注册为 `(属性) => 回合操作(属性, ctx)`。
-     * @param 属性 - 座位给的 messageId（ownerProps）与 sessionId（Session 标准属性）。
-     * @param ctx - Client 插件上下文，用于命令通道与 Session 门面。
-     */
-    function 回合操作(属性, ctx) {
+    function 回合操作(属性, ctx, 隐藏管理器) {
       const 消息ID = 属性.messageId;
       const 会话ID = 属性.sessionId;
-      const [忙碌中, 设置忙碌] = React.useState(false);
-      const [编辑中, 设置编辑中] = React.useState(false);
-      const [草稿, 设置草稿] = React.useState('');
-      const [确认删除, 设置确认删除] = React.useState(false);
-      const [错误, 设置错误] = React.useState(null);
-      React.useEffect(() => { void 补齐被删时间戳(ctx, 会话ID); }, [会话ID]);
+      const [忙碌, 设置忙碌] = React.useState(false);
+      const 同步锁 = React.useRef(false);
+      const 代际 = React.useRef(0);
+      React.useEffect(() => 隐藏管理器.watch(ctx, 会话ID), [会话ID]);
+      React.useEffect(() => {
+        代际.current += 1; 同步锁.current = false;
+        return () => { 代际.current += 1; 同步锁.current = false; };
+      }, [会话ID, 消息ID]);
       if (typeof 会话ID !== 'string' || typeof 消息ID !== 'string') return null;
 
-      const 执行 = async (操作) => {
-        if (忙碌中) return;
+      const 隐藏结果 = (值) => {
+        if (值?.status !== 'done' && 值?.round) 隐藏管理器.隐藏范围(会话ID, 值.round.startSeq, 值.round.endSeq);
+        return 值?.deferred === true ? String(值.message || '物理删除及压缩摘要清理将在会话关闭后完成。') : null;
+      };
+      const 删除 = async () => {
+        if (同步锁.current) return;
+        同步锁.current = true;
+        const 标记 = ++代际.current;
         设置忙碌(true);
-        设置错误(null);
+        // 删除不再二次确认：点图标即执行。普通的成功保持安静，只有出错才用 root
+        // 弹窗说明原因；已压缩轮次排队物理删除时仍提示延迟清理时间，避免用户误以为已落盘。
         try {
-          await 操作();
-        } catch (错误对象) {
-          // 座位组件里的同步/异步异常不会自己冒出来，这里必须显式暴露（行内红字，不依赖原生弹窗）。
-          const 文本 = String((错误对象 && 错误对象.message) || 错误对象);
-          console.error('[session-editor] 操作失败', 错误对象);
-          设置错误(文本);
-        } finally {
-          设置忙碌(false);
-        }
-      };
-
-      // Electron 的桌面渲染器不支持原生 confirm，直接返回 false；所以删除用行内二次确认。
-      const 删除 = () => {
-        if (!确认删除) {
-          设置确认删除(true);
-          return;
-        }
-        设置确认删除(false);
-        void 执行(async () => {
-          const 结果 = await 调用宿主(ctx, 会话ID, { op: 'delete-round', sessionId: 会话ID, messageId: 消息ID });
-          if (结果 && 结果.kind === 'error') { 设置错误(结果.text); return; }
-          const 整轮 = 解析整轮(结果);
-          记住原文(整轮.messageId || 消息ID, 整轮.prompt);
-          隐藏已删消息(ctx, 整轮);
-        });
-      };
-
-      // 编辑面板要预填“这一轮的原文”。原文只从**本地已加载的会话窗口**里读：
-      // 列表里存的原文优先，其次从协议事件里找提问消息。绝不走 `se` 命令通道——
-      // 命令通道会把每次调用写进会话日志，制造出与对话无关的残留记录。
-      const 编辑 = () => void 执行(async () => {
-        let 原文 = 取已记原文(消息ID);
-        if (原文 === '') {
-          const 记录 = await 记录已加载消息(ctx, 会话ID);
-          const 命中 = 记录.get(消息ID);
-          原文 = 命中 && typeof 命中.prompt === 'string' ? 命中.prompt : '';
-        }
-        if (原文 === '') {
-          设置错误('没读到这一轮的原文：请刷新页面后重试，或直接在上方输入新内容');
-        }
-        记住原文(消息ID, 原文);
-        设置草稿(原文);
-        设置编辑中(true);
-      });
-
-      // 改写与删除走同一套整轮清理：Host 把这一轮在模型表面上整体替换成新提问，
-      // 并把该轮全部事件的消息标识/时间戳回来，界面据此隐藏问题、回答、工具与用时，
-      // 随后用新文本重新提问，会话释放时旧轮从磁盘物理清除。
-      const 提交编辑 = () => void 执行(async () => {
-        const 文本 = 草稿.trim();
-        if (文本 === '') return;
-        const 结果 = await 调用宿主(ctx, 会话ID, { op: 'edit-round', sessionId: 会话ID, messageId: 消息ID, text: 文本 });
-        if (结果 && 结果.kind === 'error') {
-          设置错误(结果.text);
-          return;
-        }
-        const 整轮 = 解析整轮(结果);
-        记住原文(整轮.messageId || 消息ID, 整轮.prompt);
-        隐藏已删消息(ctx, 整轮);
-        设置编辑中(false);
-        // 先隐藏再提问：新提问落进 Inbox，成为这一轮新的开头。
-        const 目标会话ID = 整轮.sessionId || 会话ID;
-        const 会话 = 取会话(ctx, 目标会话ID);
-        if (会话 && typeof 会话.prompt === 'function') {
-          const 回复 = await 会话.prompt([{ type: 'text', text: 文本 }], 'queue');
-          if (回复 && 回复.ok === false) {
-            设置错误(String(回复.error?.message || '重新提问被拒绝'));
+          const 值 = await 调用宿主(ctx, { op: 'delete-round', requestId: 请求标识(), sessionId: 会话ID, messageId: 消息ID });
+          if (代际.current !== 标记) return;
+          const 提示 = 隐藏结果(值);
+          if (提示) 弹窗.打开({ title: '删除已受理', result: 提示, resultTitle: '删除已受理' });
+        } catch (原因) {
+          console.error('[session-editor] 删除轮次失败', 原因);
+          if (代际.current === 标记) {
+            弹窗.打开({ title: '删除失败', result: String(原因?.message || 原因), resultTitle: '删除失败' });
           }
-        } else {
-          设置错误('已改写完成，但找不到该会话的界面通道，请手动重新发送');
+        } finally {
+          同步锁.current = false;
+          if (代际.current === 标记) 设置忙碌(false);
         }
-      });
+      };
+      const 编辑 = async () => {
+        if (同步锁.current) return;
+        同步锁.current = true;
+        const 标记 = ++代际.current;
+        设置忙碌(true);
+        try {
+          const 值 = await 调用宿主(ctx, { op: 'round-info', sessionId: 会话ID, messageId: 消息ID });
+          if (代际.current !== 标记) return;
+          弹窗.打开({
+            title: '编辑并重新提问', editor: { text: String(值.round?.prompt || '') },
+            confirmLabel: '保存并重新提问',
+            run: async (requestId, input) => {
+              const 结果 = await 调用宿主(ctx, {
+                op: 'edit-round', requestId, sessionId: 会话ID, messageId: 消息ID,
+                text: input.text, clientTimeZone: input.clientTimeZone,
+              });
+              return 隐藏结果(结果);
+            },
+          });
+        } catch (原因) {
+          console.error('[session-editor] 读取轮次失败', 原因);
+          if (代际.current === 标记) {
+            const message = String(原因?.message || 原因);
+            弹窗.打开({ title: '无法编辑这一轮', result: message, resultTitle: '操作失败' });
+          }
+        } finally {
+          同步锁.current = false;
+          if (代际.current === 标记) 设置忙碌(false);
+        }
+      };
 
-      const 编辑面板 = !编辑中 ? null : h('div', { style: 编辑面板样式 },
-        h('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)', marginBottom: '6px' } },
-          '改写这一轮的提问，保存后立即用新内容重新提问：'),
-        h('textarea', {
-          value: 草稿,
-          autoFocus: true,
-          rows: 4,
-          style: 文本域样式,
-          onChange: (事件) => 设置草稿(事件.target.value),
-          onKeyDown: (事件) => {
-            if (事件.key === 'Escape') { 事件.preventDefault(); 设置编辑中(false); }
-            if (事件.key === 'Enter' && (事件.ctrlKey || 事件.metaKey)) { 事件.preventDefault(); 提交编辑(); }
-          },
-        }),
-        h('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '6px' } },
-          h('button', { type: 'button', style: 次要按钮样式, onClick: () => 设置编辑中(false), disabled: 忙碌中 }, '取消'),
-          h('button', { type: 'button', style: 主要按钮样式, onClick: 提交编辑, disabled: 忙碌中 }, '保存并重新提问'),
-        ),
-      );
-
-      return h('span', { style: { position: 'relative', display: 'inline-flex' } },
-        h('span', { style: 行容器样式 },
-          h(图标按钮, {
-            标题: 文案.编辑,
-            图形: 图标.编辑,
-            禁用: 忙碌中,
-            点击: 编辑,
-          }),
-          h(图标按钮, {
-            标题: 确认删除 ? 文案.确认删除 : 文案.删除,
-            图形: 图标.删除,
-            禁用: 忙碌中,
-            危险: 确认删除,
-            点击: 删除,
-          }),
-        ),
-        编辑面板,
-        错误 === null ? null : h('div', { style: 错误样式 }, 错误),
-        确认删除 === false ? null : h('div', { style: 确认条样式 },
-          h('span', { style: { color: 'var(--dsw-alias-label-secondary)', fontSize: '12px' } }, '删除这一轮对话？'),
-          h('button', { type: 'button', style: 危险按钮样式, onClick: 删除, disabled: 忙碌中 }, '确认'),
-          h('button', { type: 'button', style: 次要按钮样式, onClick: () => 设置确认删除(false), disabled: 忙碌中 }, '取消'),
-        ),
+      // extraActions 已位于复制按钮之后，不能再用负 order 把它拉回左侧。
+      return h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '8px' } },
+        h(图标按钮, { 标题: '编辑后立即重新提问', 图形: 图标.编辑, 禁用: 忙碌, 点击: 编辑 }),
+        h(图标按钮, { 标题: '删除这一轮对话', 图形: 图标.删除, 禁用: 忙碌, 点击: 删除 }),
       );
     }
 
-    /** 菜单图标渲染器（contextMenu.icon 是 keyed 插槽）。 */
+    /** shell.overlay 使用的插件私有 observable；菜单关闭不会带走确认流程。 */
+    const 弹窗 = {
+      当前: null, 序号: 0, 监听: new Set(),
+      发布() { for (const fn of this.监听) fn(); },
+      打开(配置) { this.当前 = { ...配置, requestId: 配置.requestId ?? 请求标识(), id: ++this.序号, busy: false, error: null, result: 配置.result ?? null }; this.发布(); },
+      关闭() { if (this.当前?.busy) return; this.当前 = null; this.发布(); },
+      // closeOnSuccess 用于"成功后不需要再让用户确认一次"的操作（整会话删除）：
+      // 成功直接关闭，失败仍由调用方写入 error 留在面板里。
+      完成(结果) {
+        if (!this.当前) return;
+        if (结果 && !this.当前.closeOnSuccess) { this.当前 = { ...this.当前, busy: false, result: String(结果) }; this.发布(); return; }
+        this.当前 = null; this.发布();
+      },
+      修改(补丁) { if (this.当前) { this.当前 = { ...this.当前, ...补丁 }; this.发布(); } },
+      清理() { this.当前 = null; this.监听.clear(); },
+    };
+    function 操作弹窗() {
+      const 当前 = React.useSyncExternalStore((fn) => { 弹窗.监听.add(fn); return () => 弹窗.监听.delete(fn); }, () => 弹窗.当前);
+      const 对话框 = React.useRef(null);
+      const 关闭按钮 = React.useRef(null);
+      const 文本域 = React.useRef(null);
+      const [草稿, 设置草稿] = React.useState('');
+      React.useEffect(() => {
+        if (!当前) return;
+        设置草稿(当前.editor?.text || '');
+        const 之前 = document.activeElement;
+        return () => { if (之前 && typeof 之前.focus === 'function') 之前.focus(); };
+      }, [当前?.id]);
+      React.useEffect(() => {
+        if (!当前) return;
+        if (当前.busy) 对话框.current?.focus();
+        else if (当前.editor && !当前.result) 文本域.current?.focus();
+        else 关闭按钮.current?.focus(); // 危险操作默认聚焦取消，结果态聚焦关闭。
+      }, [当前?.id, 当前?.busy, 当前?.result]);
+      if (!当前) return null;
+      const 确认 = async () => {
+        const 请求 = 弹窗.当前;
+        if (!请求 || 请求.busy || 请求.result) return;
+        // 第一次提交后永久锁定该弹窗的文本与 requestId，失败重试不能偷偷换载荷。
+        const 文本 = 请求.submittedText ?? 草稿.trim();
+        if (请求.editor && !文本) { 弹窗.修改({ error: '新提问不能为空' }); return; }
+        弹窗.修改({ busy: true, error: null, ...(请求.editor ? { submittedText: 文本 } : {}) });
+        try {
+          const input = 请求.editor
+            ? { text: 文本, clientTimeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }
+            : undefined;
+          const 结果 = await 请求.run(请求.requestId, input);
+          if (弹窗.当前?.id !== 请求.id) return;
+          弹窗.完成(结果);
+        } catch (原因) {
+          if (弹窗.当前?.id === 请求.id) 弹窗.修改({ busy: false, error: String(原因?.message || 原因) });
+        }
+      };
+      const 键盘 = (event) => {
+        if (event.key === 'Escape') { event.preventDefault(); 弹窗.关闭(); }
+        if (event.key !== 'Tab') return;
+        const 节点 = [...(对话框.current?.querySelectorAll('button:not([disabled]), textarea, [tabindex="0"]') || [])];
+        if (节点.length === 0) { event.preventDefault(); 对话框.current?.focus(); return; }
+        const 第一 = 节点[0], 最后 = 节点[节点.length - 1];
+        if (event.shiftKey && document.activeElement === 第一) { event.preventDefault(); 最后.focus(); }
+        else if (!event.shiftKey && document.activeElement === 最后) { event.preventDefault(); 第一.focus(); }
+      };
+      return h('div', {
+        style: { position: 'fixed', inset: 0, zIndex: 10000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '24px', background: 'color-mix(in srgb, var(--dsw-alias-label-primary) 28%, transparent)', pointerEvents: 'auto' },
+        onMouseDown: (event) => { if (event.target === event.currentTarget) 弹窗.关闭(); },
+      }, h('div', {
+        ref: 对话框, role: 'dialog', 'aria-modal': true, 'aria-labelledby': 'session-editor-dialog-title', onKeyDown: 键盘, tabIndex: -1,
+        style: { width: 当前.editor ? 'min(560px, 100%)' : 'min(440px, 100%)', maxHeight: 'calc(100vh - 48px)', overflow: 'auto', padding: '20px', border: '1px solid var(--dsw-alias-border-l2)', borderRadius: 'var(--dsw-radius-md, 10px)', background: 'var(--dsw-alias-bg-overlay)', boxShadow: 'var(--dsw-elevation-panel)', color: 'var(--dsw-alias-label-primary)' },
+      },
+        h('h2', { id: 'session-editor-dialog-title', style: { margin: '0 0 10px', fontSize: '17px' } }, 当前.result ? (当前.resultTitle || '操作已受理') : 当前.title),
+        当前.result
+          ? h('div', { style: { color: 'var(--dsw-alias-label-secondary)', lineHeight: 1.6, whiteSpace: 'pre-wrap' } }, 当前.result)
+          : 当前.editor
+            ? h('div', null,
+              h('div', { style: { marginBottom: '8px', color: 'var(--dsw-alias-label-secondary)', lineHeight: 1.6 } },
+                '改写这一轮的提问，保存后立即用新内容重新提问。'),
+              h('textarea', {
+                ref: 文本域, value: 草稿, rows: 6, style: 文本域样式,
+                readOnly: 当前.busy || 当前.submittedText !== undefined,
+                'aria-label': '这一轮的新提问',
+                onChange: (event) => 设置草稿(event.target.value),
+                onKeyDown: (event) => {
+                  if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); void 确认(); }
+                },
+              }),
+            )
+            : h('div', { style: { color: 'var(--dsw-alias-label-secondary)', lineHeight: 1.6, whiteSpace: 'pre-wrap' } }, 当前.body),
+        当前.busy ? h('div', { role: 'status', style: { marginTop: '12px', color: 'var(--dsw-alias-label-secondary)' } }, '正在处理…') : null,
+        当前.error ? h('div', { role: 'alert', style: { ...错误样式, marginTop: '12px' } }, 当前.error) : null,
+        h('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '18px' } },
+          h('button', { ref: 关闭按钮, type: 'button', style: 次要按钮样式, disabled: 当前.busy, onClick: () => 弹窗.关闭() }, 当前.result ? '关闭' : '取消'),
+          当前.result ? null : h('button', {
+            type: 'button', style: 当前.danger ? 危险按钮样式 : 主要按钮样式, disabled: 当前.busy, onClick: 确认,
+          }, 当前.editor && 当前.submittedText !== undefined ? '重试重新提问' : 当前.confirmLabel),
+        ),
+      ));
+    }
+
     function 菜单图标(属性) {
-      const 图 = 属性 && 属性.icon && 属性.icon.key;
-      const 内容 = 图 === 'session-editor.移动' ? 图标.菜单移动 : 图标.菜单删除;
+      const key = 属性?.icon?.key;
       return h('span', {
         style: { display: 'inline-flex', alignItems: 'center', width: '16px', height: '16px' },
-        dangerouslySetInnerHTML: { __html: 内容 },
+        dangerouslySetInnerHTML: { __html: key === 'session-editor.移动' ? 图标.菜单移动 : 图标.菜单删除 },
       });
     }
-
-    /** 取当前 Client 仍然持有引用的第一个会话，用它作为会话级调用的传输通道。 */
-    function 活动会话ID(ctx) {
-      let 状态;
-      try {
-        状态 = ctx.sessions && ctx.sessions.list && ctx.sessions.list.get();
-      } catch {
-        return undefined;
-      }
-      const 条目列表 = (状态 && (状态.items || 状态.sessions)) || [];
-      const 候选 = [];
-      for (const 条目 of 条目列表) {
-        const 标识 = (条目 && (条目.id || 条目.sessionId)) || 条目;
-        if (typeof 标识 === 'string') 候选.push(标识);
-      }
-      for (const 标识 of 候选) {
-        try {
-          const 信息 = ctx.sessions.retainInfo(标识).get();
-          if (信息 && 信息.referenceCount > 0) return 标识;
-        } catch {
-          // 读不到的条目直接跳过。
-        }
-      }
-      return undefined;
+    const 工作区标识 = (项) => 项?.workspaceId || 项?.id;
+    function 工作区快照(ctx) {
+      try { return ctx.workspaces.list.getSnapshot().items || []; } catch { return []; }
+    }
+    function 全部归属(工作区, sessionId) {
+      return new Set(工作区.filter((项) => (项.sessionIds || []).includes(sessionId)).map(工作区标识));
     }
 
-    function 工作区源(ctx) {
-      const 服务 = ctx.workspaces;
-      return 服务 && (服务.list || 服务);
-    }
+    // Remote namespace 是独立 Cordis Service。父插件先挂载，子插件再显式
+    // inject remote.sessionEditor；同一层既挂载又 inject 会形成启动循环。
+    function 注册界面(ctx) {
+        const 隐藏管理器 = 创建隐藏管理器();
+        隐藏管理器.注册(ctx);
+        ctx.effect(() => () => { 隐藏管理器.清理(); 弹窗.清理(); });
 
-    function 工作区列表(ctx) {
-      try {
-        const 源 = 工作区源(ctx);
-        if (!源 || typeof 源.getSnapshot !== 'function') return [];
-        const 快照 = 源.getSnapshot();
-        const 条目 = (快照 && 快照.items) || [];
-        return 条目.filter((项) => 项 && typeof 项.id === 'string');
-      } catch {
-        return [];
-      }
-    }
-
-    /** 工作区列表缓存：快照尚未到达时短暂等待推送，不通过聊天命令查询。 */
-    let 工作区缓存 = { 时间: 0, 列表: [] };
-
-    async function 取工作区(ctx, _目标会话) {
-      const 本地 = 工作区列表(ctx);
-      if (本地.length > 0) {
-        工作区缓存 = { 时间: Date.now(), 列表: 本地 };
-        return 本地;
-      }
-      if (工作区缓存.列表.length > 0) return 工作区缓存.列表;
-      // 等工作区快照首次到达：用命令通道查询会把 JSON 结果作为一行命令记录
-      // 留在当前对话里，所以这里只订阅客户端快照。
-      const 源 = 工作区源(ctx);
-      if (源 && typeof 源.subscribe === 'function') {
-        const 列表 = await new Promise((resolve) => {
-          let 完成 = false;
-          let 计时器;
-          let 取消 = () => {};
-          const 结束 = (值) => {
-            if (完成) return;
-            完成 = true;
-            try { 取消(); } catch { /* 订阅可能已失效 */ }
-            if (计时器 !== undefined) clearTimeout(计时器);
-            resolve(值);
-          };
-          try {
-            取消 = 源.subscribe(() => {
-              const 当前 = 工作区列表(ctx);
-              if (当前.length > 0) 结束(当前);
-            });
-          } catch {
-            // 订阅失败就只等超时。
-          }
-          计时器 = setTimeout(() => 结束(工作区列表(ctx)), 800);
-          const 立即 = 工作区列表(ctx);
-          if (立即.length > 0) 结束(立即);
+        ctx.slots.inject('conversation.chat.user-actions', () => ctx.slots.register({
+          name: 'conversation.chat.user-actions', id: 'session-editor.round-actions', order: 10,
+        }, (属性) => 回合操作(属性, ctx, 隐藏管理器)));
+        ctx.slots.inject('shell.overlay', () => ctx.slots.register({
+          name: 'shell.overlay', id: 'session-editor.operation-dialog', order: 3,
+        }, 操作弹窗));
+        ctx.slots.inject('contextMenu.icon', () => {
+          ctx.slots.register({ name: 'contextMenu.icon', key: 'session-editor.删除' }, 菜单图标);
+          ctx.slots.register({ name: 'contextMenu.icon', key: 'session-editor.移动' }, 菜单图标);
         });
-        if (Array.isArray(列表) && 列表.length > 0) {
-          工作区缓存 = { 时间: Date.now(), 列表 };
-          return 列表;
-        }
-      }
-      return 工作区缓存.列表;
-    }
 
-    async function 删除会话(ctx, 目标) {
-      const 会话ID = (目标 && (目标.sessionId || 目标.id)) || undefined;
-      if (typeof 会话ID !== 'string') {
-        window.alert('无法识别该会话');
-        return;
-      }
-      const 标题 = (目标 && (目标.title || 目标.displayTitle || 目标.name)) || 会话ID;
-      const 已确认 = window.confirm(
-        '删除会话「' + 标题 + '」？\n\n'
-        + '该会话的所有记录将从磁盘删除，不可恢复。'
-      );
-      if (!已确认) return;
-      // 重启前先给个可见的标记：把标题改成「【待删除】…」。会话不在内存时可能改名失败，忽略即可。
-      const 新标题 = '【待删除】' + 标题;
-      try {
-        const 改名 = ctx.remote && ctx.remote.session && ctx.remote.session.rename;
-        if (typeof 改名 === 'function') await 改名({ sessionId: 会话ID, title: 新标题 });
-      } catch {
-        // 改不了名不影响删除。
-      }
-      const 传输会话 = 活动会话ID(ctx) || 会话ID;
-      const 结果 = await 调用宿主(ctx, 传输会话, { op: 'delete-session', sessionId: 会话ID });
-      if (结果 && 结果.kind === 'error') {
-        window.alert(结果.text);
-        return;
-      }
-      // 客户端本地也立刻摘除，不等远程事件到达。
-      try {
-        if (ctx.sessions && typeof ctx.sessions.handleSessionRemoved === 'function') {
-          ctx.sessions.handleSessionRemoved(会话ID);
-        }
-      } catch {
-        // 本地摘除失败不影响宿主已经完成的删除。
-      }
-      try {
-        if (ctx.sessions && typeof ctx.sessions.refresh === 'function') await ctx.sessions.refresh();
-      } catch {
-        // 列表刷新失败不影响已登记的删除。
-      }
-    }
-
-    async function 移动会话(ctx, 会话ID, 工作区ID, 工作区名) {
-      const 已确认 = window.confirm('把该会话移动到工作区「' + 工作区名 + '」？\n\n会话内容不变，只更换它所属的工作区。');
-      if (!已确认) return;
-      const 传输会话 = 活动会话ID(ctx) || 会话ID;
-      const 结果 = await 调用宿主(ctx, 传输会话, { op: 'move-session', sessionId: 会话ID, workspaceId: 工作区ID });
-      if (结果 && 结果.kind === 'error') {
-        window.alert(结果.text);
-        return;
-      }
-      try {
-        if (ctx.sessions && typeof ctx.sessions.refresh === 'function') await ctx.sessions.refresh();
-      } catch {
-        // 列表刷新失败不影响已完成移动。
-      }
-    }
-
-    /** 目标会话当前所属的工作区 id。 */
-    function 所属工作区(工作区, 会话ID) {
-      for (const 项 of 工作区) {
-        const 集合 = 项.sessionIds || 项.sessions || [];
-        if (Array.isArray(集合) && 集合.includes(会话ID)) return 项.id;
-      }
-      return undefined;
+        ctx.effect(() => ctx.contextMenus.register({
+          id: 'session-editor.session-actions', target: 'session', order: 700,
+          observe: () => [ctx.workspaces.list],
+          resolve: (目标) => {
+            const sessionId = 目标?.sessionId || 目标?.id;
+            if (typeof sessionId !== 'string') return [];
+            const 工作区 = 工作区快照(ctx);
+            const 当前IDs = 全部归属(工作区, sessionId);
+            const 其它 = 工作区.filter((项) => 工作区标识(项) && !当前IDs.has(工作区标识(项)));
+            const 标题 = 目标?.title || 目标?.displayTitle || 目标?.name || sessionId;
+            const 动作 = [{
+              id: 'delete-session', label: '删除会话', icon: { key: 'session-editor.删除' }, danger: true,
+              separatorBefore: true, afterContent: true,
+              run: () => 弹窗.打开({
+                title: '删除会话', body: '删除会话「' + 标题 + '」？\n\n该操作不可恢复。运行中的工作会停止，界面登记会立即移除；写句柄释放后再物理删除日志。',
+                confirmLabel: '永久删除', danger: true, closeOnSuccess: true,
+                run: async (requestId) => {
+                  const 值 = await 调用宿主(ctx, { op: 'delete-session', requestId, sessionId });
+                  return 值.message || '会话已删除。';
+                },
+              }),
+            }];
+            动作.unshift({
+              id: 'move-session', label: '移动会话', icon: { key: 'session-editor.移动' }, afterContent: true,
+              children: 其它.length > 0 ? 其它.map((项) => ({
+                id: 'move-to-' + 工作区标识(项), label: 项.title || 项.path || 工作区标识(项),
+                run: () => 弹窗.打开({
+                  title: '移动会话', body: '把会话「' + 标题 + '」移动到工作区「' + (项.title || 项.path || 工作区标识(项)) + '」？',
+                  confirmLabel: '移动',
+                  run: async (requestId) => {
+                    const 最新 = 工作区快照(ctx);
+                    const 目标工作区 = 最新.find((候选) => 工作区标识(候选) === 工作区标识(项));
+                    if (!目标工作区) throw new Error('目标工作区已不存在');
+                    if (全部归属(最新, sessionId).has(工作区标识(项))) return '会话已经在目标工作区。';
+                    const 值 = await 调用宿主(ctx, {
+                      op: 'move-session', requestId, sessionId, workspaceId: 工作区标识(项),
+                    });
+                    return 值.message || '会话已移动。';
+                  },
+                }),
+              })) : [{ id: 'move-none', label: 工作区.length === 0 ? '（工作区列表尚未加载）' : '（没有其它工作区）', disabled: true }],
+            });
+            return 动作;
+          },
+        }));
     }
 
     return {
-      inject: ['slots', 'sessions', 'remote', 'remote.commands', 'remote.session', 'contextMenus', 'workspaces', 'uiConversation'],
-      apply(ctx) {
-        // 先装隐藏定义：本会话或历史里已被删除的消息不再生成聊天行。
-        注册隐藏(ctx);
-        // 工作区快照是懒加载流：先订阅一次，菜单解析时才有数据。
-        try {
-          const 源 = ctx.workspaces && (ctx.workspaces.list || ctx.workspaces);
-          if (源 && typeof 源.subscribe === 'function') {
-            const 取消订阅 = 源.subscribe(() => {});
-            if (typeof ctx.effect === 'function') ctx.effect(() => () => { if (typeof 取消订阅 === 'function') 取消订阅(); });
-          }
-        } catch (错误) {
-          console.error('[session-editor] 工作区快照订阅失败', 错误);
-        }
-
-        ctx.slots.inject('conversation.chat.assistant-actions', () => ctx.slots.register({
-          name: 'conversation.chat.assistant-actions',
-          id: 'session-editor.round-actions',
-          order: 10,
-        }, (属性) => 回合操作(属性, ctx)));
-
-        try {
-          ctx.slots.inject('contextMenu.icon', () => {
-            ctx.slots.register({ name: 'contextMenu.icon', key: 'session-editor.删除' }, 菜单图标);
-            ctx.slots.register({ name: 'contextMenu.icon', key: 'session-editor.移动' }, 菜单图标);
-          });
-        } catch (错误) {
-          console.error('[session-editor] 菜单图标注册失败', 错误);
-        }
-
-        ctx.contextMenus.register({
-          id: 'session-editor.session-actions',
-          target: 'session',
-          order: 700,
-          resolve: async (目标) => {
-            const 会话ID = (目标 && (目标.sessionId || 目标.id)) || undefined;
-            if (typeof 会话ID !== 'string') return [];
-            const 全部工作区 = await 取工作区(ctx, 会话ID);
-            const 当前 = 所属工作区(全部工作区, 会话ID);
-            const 其它 = 全部工作区.filter((项) => 项.id !== 当前);
-            const 动作 = [{
-              id: 'delete-session',
-              label: '删除会话',
-              icon: { key: 'session-editor.删除' },
-              danger: true,
-              separatorBefore: true,
-              afterContent: true,
-              run: () => 删除会话(ctx, 目标),
-            }];
-            if (其它.length > 0) {
-              动作.unshift({
-                id: 'move-session',
-                label: '移动会话',
-                icon: { key: 'session-editor.移动' },
-                afterContent: true,
-                children: 其它.map((项) => ({
-                  id: 'move-to-' + 项.id,
-                  label: 项.title || 项.path || 项.id,
-                  run: () => 移动会话(ctx, 会话ID, 项.id, 项.title || 项.path || 项.id),
-                })),
-              });
-            } else {
-              动作.unshift({
-                id: 'move-session',
-                label: '移动会话',
-                icon: { key: 'session-editor.移动' },
-                afterContent: true,
-                children: [{
-                  id: 'move-none',
-                  label: 全部工作区.length === 0 ? '（工作区列表尚未加载）' : '（没有其它工作区）',
-                  disabled: true,
-                }],
-              });
-            }
-            return 动作;
-          },
+      inject: ['remote'],
+      async apply(ctx) {
+        await ctx.remote.$mount(远程贡献);
+        await ctx.plugin({
+          name: 'dsh-session-editor.ui',
+          inject: ['slots', 'sessions', 'remote.sessionEditor', 'contextMenus', 'workspaces', 'uiConversation'],
+          apply: 注册界面,
         });
       },
     };

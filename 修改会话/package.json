@@ -1,6 +1,6 @@
 {
   "name": "dsh-session-editor",
-  "version": "0.1.0",
+  "version": "0.3.6",
   "description": "对话编辑：在 DSH 会话界面上删除或改写某一轮对话并立即用新内容重新提问，或把整个会话从侧栏与磁盘删掉、移动到其它工作区。",
   "type": "module",
   "exports": {
@@ -12,13 +12,21 @@
   "files": [
     "宿主.js",
     "界面.js",
+    "会话日志.js",
+    "轮次导航.js",
+    "操作存储.js",
+    "远程.js",
     "cordis.patch.yml",
     "读我.md",
     "LICENSE",
     "图标.svg"
   ],
   "scripts": {
-    "check": "node --check 宿主.js && node --check 界面.js"
+    "check": "node --check 宿主.js && node --check 界面.js && node --check 会话日志.js && node --check 轮次导航.js && node --check 操作存储.js && node --check 远程.js",
+    "test": "node --test 测试/*.test.mjs"
+  },
+  "dependencies": {
+    "zod": "4.6.6"
   },
   "license": "MIT",
   "author": "shawenbin",
@@ -42,7 +50,7 @@
     "delete"
   ],
   "engines": {
-    "node": ">=22",
+    "node": ">=24.9.0",
     "dsh": "^0.2.2-rc.5"
   },
   "dsh": {
