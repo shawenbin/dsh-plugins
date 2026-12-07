@@ -72,35 +72,7 @@ pnpm add dsh-lightweight-context
 
 ## 版本要求
 
-三个包都声明 `engines.dsh: "^0.2.2-rc.5"`，即在 DSH `0.2.2-rc.5` 上开发验证、允许后续 `0.2.x`；同时都要求 Node `>=24.9.0`。DSH 安装时会读这两个字段（`engines.dsh` 缺失时回退到 `peerDependencies` 里的 `@deepseek-ai/*` 范围），不满足会拒绝安装。跨小版本升级前请先跑各自的验证（见下）。
-
-## 开发与验证
-
-三个包互相独立，各自安装、各自验证，没有 workspace 联动：
-
-```bash
-# 上下文（TypeScript + tsup，产物在 产物/）
-cd 上下文
-npm install
-npm run check           # tsc 严格检查
-npm run build           # tsup → 产物/
-npm pack --dry-run      # 看发布内容
-
-# 共享WorkBuddy记忆（纯 JS，无构建）
-cd "共享WorkBuddy记忆"
-npm install
-npm run check           # 五个运行时文件逐个 node --check
-npm pack --dry-run
-
-# 修改会话（纯 JS，无构建）
-cd 修改会话
-npm install
-npm run check           # 六个运行时模块逐个 node --check
-npm test                # 57 项 node:test
-npm pack --dry-run
-```
-
-`产物/` 是本机构建输出，已加入 `.gitignore`，发布时由 `prepack` 重新生成；从仓库 clone 后做本地 `link:` 安装需要先 `npm run build`。`上下文` 的自动化测试（`测试/`）与 `验收报告.md` 只留在维护者本机，不随仓库和 npm 包发布，所以 clone 后没有 `npm run verify` 可跑，用 `check` + `build` 验证即可。代码约定与不要提交的清单见 [参与开发.md](参与开发.md)，发布步骤见 [发布清单.md](发布清单.md)。
+三个包都声明 `engines.dsh: "^0.2.2-rc.5"`，即在 DSH `0.2.2-rc.5` 上开发验证、允许后续 `0.2.x`；同时都要求 Node `>=24.9.0`。DSH 安装时会读这两个字段（`engines.dsh` 缺失时回退到 `peerDependencies` 里的 `@deepseek-ai/*` 范围），不满足会拒绝安装。跨小版本升级前请先跑各自的验证，命令见 [参与开发.md](参与开发.md)。
 
 ## 仓库结构
 
