@@ -15,7 +15,8 @@ node_modules/
 上下文/技能/
 上下文/上游基线.json
 上下文/上游映射.json
-上下文/测试/上游更新.test.ts
+上下文/测试/
+上下文/验收报告.md
 共享WorkBuddy记忆/设计方案.md
 修改会话/_probe/
 
