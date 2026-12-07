@@ -15,7 +15,6 @@
     "cordis.patch.yml",
     "读我.md",
     "LICENSE",
-    "验收报告.md",
     "许可与来源.md",
     "图标.svg"
   ],
@@ -48,7 +47,7 @@
     "token-budget"
   ],
   "engines": {
-    "node": ">=22",
+    "node": ">=24.9.0",
     "dsh": "^0.2.2-rc.5"
   },
   "overrides": {

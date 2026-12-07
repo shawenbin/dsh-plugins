@@ -20,7 +20,7 @@ export function 计算待压缩分层(参数: {
   const 有效范围 =
     最小原文长度 > 0
       ? 范围们.filter(
-          (范围) => (范围.chars ?? 范围.tokens * 4) >= 最小原文长度,
+          (范围) => (范围.字符数 ?? 范围.令牌数 * 4) >= 最小原文长度,
         )
       : 范围们
 
@@ -33,16 +33,16 @@ export function 计算待压缩分层(参数: {
 
   return {
     1: {
-      tokens: 有效范围.reduce((合计, 范围) => 合计 + 范围.tokens, 0),
-      ranges: 有效范围,
+      令牌数: 有效范围.reduce((合计, 范围) => 合计 + 范围.令牌数, 0),
+      范围列表: 有效范围,
     },
     2: {
-      tokens: 汇总(T1块),
-      blocks: T1块.map((块) => 块.blockId),
+      令牌数: 汇总(T1块),
+      块号列表: T1块.map((块) => 块.blockId),
     },
     3: {
-      tokens: 汇总(T2块),
-      blocks: T2块.map((块) => 块.blockId),
+      令牌数: 汇总(T2块),
+      块号列表: T2块.map((块) => 块.blockId),
     },
   }
 }

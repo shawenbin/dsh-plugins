@@ -23,9 +23,9 @@ export async function apply(宿主: Context, 用户配置: 插件配置输入 = 
   const 配置 = 创建配置视图(用户配置)
 
   // 本插件已有手写设置页；禁止未来版本的通用表单再生成一份重复页面。
-  宿主.inject(['settings'], (child) => {
-    const settings = child.get('settings') as 设置展示策略
-    child.effect(() => settings.configure({ auto: false }, 宿主.fiber), 'context: custom settings page')
+  宿主.inject(['settings'], (子上下文) => {
+    const 设置服务 = 子上下文.get('settings') as 设置展示策略
+    子上下文.effect(() => 设置服务.configure({ auto: false }, 宿主.fiber), 'context: custom settings page')
   })
 
   // 投影自身只折叠日志，保持纯函数与回放确定性；提升阈值在外层按当前配置派生。
@@ -37,13 +37,13 @@ export async function apply(宿主: Context, 用户配置: 插件配置输入 = 
   const 钉住 = 创建钉住表(() => 配置.maxPinnedFacts)
 
   const 环境 = {
-    meter: 宿主.tokenMeter,
+    计量器: 宿主.tokenMeter,
     状态句柄,
     钉住,
     配置,
-    flush: async (会话: Parameters<Context['sessions']['flush']>[0]) => { await 宿主.sessions.flush(会话) },
+    刷新: async (会话: Parameters<Context['sessions']['flush']>[0]) => { await 宿主.sessions.flush(会话) },
   }
-  const 读取状态 = (agent: Parameters<typeof 生成状态报告>[0]['agent']): 会话状态 => 状态句柄.stateOf(agent.session)
+  const 读取状态 = (代理: Parameters<typeof 生成状态报告>[0]['代理']): 会话状态 => 状态句柄.stateOf(代理.session)
 
   if (配置.enabled) {
     for (const 工具 of 创建工具(环境)) 宿主.tools.register(工具)
@@ -54,16 +54,16 @@ export async function apply(宿主: Context, 用户配置: 插件配置输入 = 
   宿主.commands.register({
     name: 'context',
     description: '查看上下文用量、活动压缩块和可压缩范围',
-    handler: async ({ agent }) => {
+    handler: async ({ agent: 代理 }) => {
       if (!配置.enabled) return { kind: 'success', text: '上下文插件当前已禁用。' }
       return {
         kind: 'success',
         text: 生成状态报告({
-          agent,
-          meter: 环境.meter,
-          状态: 读取状态(agent),
+          代理,
+          计量器: 环境.计量器,
+          状态: 读取状态(代理),
           配置,
-          钉住事实: 钉住.读取(agent.session.id),
+          钉住事实: 钉住.读取(代理.session.id),
         }),
       }
     },

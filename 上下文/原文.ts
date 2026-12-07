@@ -18,31 +18,31 @@ function 块摘要(会话: Session, 块: 压缩块): string {
 }
 
 export interface 恢复结果 {
-  text: string
-  totalChars: number
-  nextOffset: number | null
-  restoredCount: number
+  文本: string
+  总字符数: number
+  下一偏移: number | null
+  恢复条数: number
 }
 
 export function 恢复原文(参数: {
   会话: Session
   状态: 会话状态
-  blockId: string
-  full?: boolean | undefined
-  startRef?: string | undefined
-  endRef?: string | undefined
-  offset?: number | undefined
-  limit?: number | undefined
+  块号: string
+  全部?: boolean | undefined
+  起点引用?: string | undefined
+  终点引用?: string | undefined
+  偏移?: number | undefined
+  上限?: number | undefined
 }): 恢复结果 {
-  const 块 = 参数.状态.blocks.find(候选 => 候选.blockId === 参数.blockId)
-  if (块 === undefined) throw new Error(`找不到压缩块 ${参数.blockId}`)
+  const 块 = 参数.状态.blocks.find(候选 => 候选.blockId === 参数.块号)
+  if (块 === undefined) throw new Error(`找不到压缩块 ${参数.块号}`)
   const 块表 = 状态块表(参数.状态)
-  const 叶子 = 参数.full === true
+  const 叶子 = 参数.全部 === true
     ? 收集叶子序号(块, 块表)
     : 块.shadowedSeqs
-  const 起 = 参数.startRef === undefined ? null : Number(/^m(\d+)$/.exec(参数.startRef)?.[1])
-  const 止 = 参数.endRef === undefined ? null : Number(/^m(\d+)$/.exec(参数.endRef)?.[1])
-  if ((参数.startRef !== undefined && 起 === null) || (参数.endRef !== undefined && 止 === null) || (起 !== null && Number.isNaN(起)) || (止 !== null && Number.isNaN(止))) {
+  const 起 = 参数.起点引用 === undefined ? null : Number(/^m(\d+)$/.exec(参数.起点引用)?.[1])
+  const 止 = 参数.终点引用 === undefined ? null : Number(/^m(\d+)$/.exec(参数.终点引用)?.[1])
+  if ((参数.起点引用 !== undefined && 起 === null) || (参数.终点引用 !== undefined && 止 === null) || (起 !== null && Number.isNaN(起)) || (止 !== null && Number.isNaN(止))) {
     throw new Error('恢复范围必须使用 m 加数字的消息引用')
   }
   const 选中 = 叶子.filter(序号 => (起 === null || 序号 >= 起) && (止 === null || 序号 <= 止))
@@ -50,34 +50,34 @@ export function 恢复原文(参数: {
   const 片段 = 选中.map(序号 => {
     const 子块号 = 参数.状态.byReplacementSeq[String(序号)]
     const 子块 = 子块号 === undefined ? undefined : 块表.get(子块号)
-    return 参数.full !== true && 子块 !== undefined
+    return 参数.全部 !== true && 子块 !== undefined
       ? 块摘要(参数.会话, 子块)
       : 事件文本(参数.会话, 序号 as SessionSeq)
-  }).filter(文本 => 文本.length > 0)
+  }).filter(片段文本 => 片段文本.length > 0)
   const 全文 = 片段.join('\n\n')
-  const offset = Math.max(0, 参数.offset ?? 0)
-  const limit = Math.min(20000, Math.max(1000, 参数.limit ?? 12000))
-  const text = 全文.slice(offset, offset + limit)
-  const nextOffset = offset + text.length < 全文.length ? offset + text.length : null
-  return { text, totalChars: 全文.length, nextOffset, restoredCount: 片段.length }
+  const 偏移 = Math.max(0, 参数.偏移 ?? 0)
+  const 上限 = Math.min(20000, Math.max(1000, 参数.上限 ?? 12000))
+  const 文本 = 全文.slice(偏移, 偏移 + 上限)
+  const 下一偏移 = 偏移 + 文本.length < 全文.length ? 偏移 + 文本.length : null
+  return { 文本, 总字符数: 全文.length, 下一偏移, 恢复条数: 片段.length }
 }
 
 export interface 检索命中 {
-  blockId: string
-  tier: number
-  preview: string
-  original: boolean
-  startRef: string | null
-  endRef: string | null
+  块号: string
+  层级: number
+  预览: string
+  原文命中: boolean
+  起点引用: string | null
+  终点引用: string | null
 }
 
 export function 检索历史(参数: {
   会话: Session
   状态: 会话状态
-  query: string
-  limit?: number | undefined
+  检索词: string
+  上限?: number | undefined
 }): 检索命中[] {
-  const 词组 = 参数.query.toLocaleLowerCase().split(/\s+/).filter(Boolean)
+  const 词组 = 参数.检索词.toLocaleLowerCase().split(/\s+/).filter(Boolean)
   if (词组.length === 0) throw new Error('检索词不能为空')
   const 块表 = 状态块表(参数.状态)
   const 命中: 检索命中[] = []
@@ -97,14 +97,14 @@ export function 检索历史(参数: {
     const 起 = Math.max(0, 位置 - 80)
     const 叶子 = 收集叶子序号(块, 块表)
     命中.push({
-      blockId: 块.blockId,
-      tier: 块.tier,
-      preview: `${起 > 0 ? '…' : ''}${预览来源.slice(起, 起 + 220)}${起 + 220 < 预览来源.length ? '…' : ''}`,
-      original: 原文命中,
-      startRef: 叶子.length > 0 ? `m${String(叶子[0]).padStart(5, '0')}` : null,
-      endRef: 叶子.length > 0 ? `m${String(叶子.at(-1)).padStart(5, '0')}` : null,
+      块号: 块.blockId,
+      层级: 块.tier,
+      预览: `${起 > 0 ? '…' : ''}${预览来源.slice(起, 起 + 220)}${起 + 220 < 预览来源.length ? '…' : ''}`,
+      原文命中,
+      起点引用: 叶子.length > 0 ? `m${String(叶子[0]).padStart(5, '0')}` : null,
+      终点引用: 叶子.length > 0 ? `m${String(叶子.at(-1)).padStart(5, '0')}` : null,
     })
-    if (命中.length >= (参数.limit ?? 5)) break
+    if (命中.length >= (参数.上限 ?? 5)) break
   }
   return 命中
 }

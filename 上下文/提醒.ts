@@ -105,8 +105,8 @@ function 渲染提醒(参数: {
   窗口token: number
   使用率: number
   可压缩token: number
-  范围: ReadonlyArray<{ startRef: string; endRef: string; tokens: number; tier: number; blockIds?: readonly string[] }>
-  活动块: ReadonlyArray<{ blockId: string; tier: number; tokens: number }>
+  范围: ReadonlyArray<{ 起点引用: string; 终点引用: string; 令牌数: number; 层级: number; 源块号?: readonly string[] }>
+  活动块: ReadonlyArray<{ 块号: string; 层级: number; 令牌数: number }>
   钉住事实: readonly string[]
 }): string {
   const 头 =
@@ -126,14 +126,14 @@ function 渲染提醒(参数: {
       .slice(0, 8)
       .map(
         (项) =>
-          `- ${项.startRef}–${项.endRef} · T${项.tier}${项.blockIds === undefined ? '' : ` · ${项.blockIds.length} 个源块`} · 约 ${项.tokens.toLocaleString()} tokens`,
+          `- ${项.起点引用}–${项.终点引用} · T${项.层级}${项.源块号 === undefined ? '' : ` · ${项.源块号.length} 个源块`} · 约 ${项.令牌数.toLocaleString()} tokens`,
       ),
   ]
   if (参数.活动块.length > 0) {
     行.push(
       `活动块：${参数.活动块
         .slice(-6)
-        .map((块) => `${块.blockId}(T${块.tier}·${块.tokens.toLocaleString()}tok)`)
+        .map((块) => `${块.块号}(T${块.层级}·${块.令牌数.toLocaleString()}tok)`)
         .join('、')}`,
     )
   }
@@ -156,20 +156,20 @@ export function 注册增长提醒(
 ): void {
   // 进程内缓存：避免每轮都从头扫描事件；跨进程恢复走 恢复提醒状态。
   const 缓存 = new WeakMap<Session, { 序号: number; 状态: 提醒状态 }>()
-  宿主.on('agent/pre-step', async ({ agent }, next) => {
-    const 决策 = await next()
+  宿主.on('agent/pre-step', async ({ agent: 代理 }, 下一) => {
+    const 决策 = await 下一()
     try {
-      const 会话 = agent.session
+      const 会话 = 代理.session
       const 测量 = 宿主.tokenMeter.measure(会话)
       const 状态 = 状态句柄.stateOf(会话)
       const 范围 = 计算可压缩范围(会话, 宿主.tokenMeter, 配置, 状态.blocks)
       const 消息范围: 候选范围摘要[] = 范围
-        .filter((项) => 项.tier === 1)
+        .filter((项) => 项.层级 === 1)
         .map((项) => ({
-          startRef: 项.startRef,
-          endRef: 项.endRef,
-          tokens: 项.tokens,
-          chars: 项.chars,
+          起点引用: 项.起点引用,
+          终点引用: 项.终点引用,
+          令牌数: 项.令牌数,
+          字符数: 项.字符数,
         }))
       const 分层 = 计算待压缩分层({
         块们: 状态.blocks,
@@ -240,7 +240,7 @@ export function 注册增长提醒(
          提醒.breakdown.pendingT2 +
           提醒.breakdown.pendingT3
         if (提醒.usage >= 配置.truncateThreshold && 总量 === 0) {
-          agent.inject(createUserMessage({
+          代理.inject(createUserMessage({
             content: [{
               type: 'text',
               text: `【上下文已越超窗线 ${Math.round(配置.truncateThreshold * 100)}%】当前约 ${测量.totalTokens.toLocaleString()} tokens，但没有任何可折叠内容（T1/T2/T3 均为 0）。本插件不做内容截断（那是代理模式能力），请立即收束当前子任务；宿主会在请求溢出时执行原生压缩/截断。`,
@@ -258,14 +258,14 @@ export function 注册增长提醒(
       const 活动块 = 状态.blocks
         .filter((块) => 块.active)
         .map((块) => ({
-          blockId: 块.blockId,
-          tier: 块.tier,
-          tokens: 块.compressedTokens,
+          块号: 块.blockId,
+          层级: 块.tier,
+          令牌数: 块.compressedTokens,
         }))
       const 目标范围 =
         提醒.tier === null || 提醒.tier === 1
-          ? 范围.filter((项) => 项.tier === 1)
-          : 范围.filter((项) => 项.tier === 提醒.tier)
+          ? 范围.filter((项) => 项.层级 === 1)
+          : 范围.filter((项) => 项.层级 === 提醒.tier)
       const 目标可回收 =
         提醒.tier === 3
           ? 提醒.breakdown.pendingT3
@@ -283,7 +283,7 @@ export function 注册增长提醒(
         活动块,
         钉住事实: 钉住.读取(会话.id),
       })
-      agent.inject(createUserMessage({
+      代理.inject(createUserMessage({
         content: [{ type: 'text', text: 文本 }],
         source: {
           kind: 'context',

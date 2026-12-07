@@ -19,12 +19,12 @@ export interface 折叠配置 extends 保护配置 {
 }
 
 export interface 折叠结果 {
-  blockId: string
-  tier: 1 | 2 | 3
-  compressedTokens: number
-  shadowedCount: number
+  块号: string
+  层级: 1 | 2 | 3
+  已压缩令牌: number
+  覆盖节点数: number
   /** 区间内没有任何可折叠内容：幂等 NO-OP，不写摘要、不报错。 */
-  noop: boolean
+  空操作: boolean
 }
 
 function 解析引用(引用: string, 名称: string, 状态: 会话状态): SessionSeq {
@@ -40,35 +40,35 @@ function 解析引用(引用: string, 名称: string, 状态: 会话状态): Ses
   return 表面序号 as SessionSeq
 }
 
-function 当前路由(会话: Session, agent: Agent): { provider: string; model: string } {
+function 当前路由(会话: Session, 代理: Agent): { provider: string; model: string } {
   const 请求配置 = 会话.requestHeader()?.config
-  const provider = 请求配置?.provider || agent.options.provider || ''
-  const model = 请求配置?.model || agent.options.model || ''
-  if (provider.length === 0 || model.length === 0) throw new Error('无法确定当前模型路由，请先完成一次模型请求')
-  return { provider, model }
+  const 提供方 = 请求配置?.provider || 代理.options.provider || ''
+  const 模型 = 请求配置?.model || 代理.options.model || ''
+  if (提供方.length === 0 || 模型.length === 0) throw new Error('无法确定当前模型路由，请先完成一次模型请求')
+  return { provider: 提供方, model: 模型 }
 }
 
 export async function 提交原生折叠(参数: {
-  agent: Agent
-  meter: TokenMeter
+  代理: Agent
+  计量器: TokenMeter
   状态: 会话状态
-  startRef: string
-  endRef: string
-  summary: string
-  topic?: string | undefined
+  起点引用: string
+  终点引用: string
+  摘要原文: string
+  主题?: string | undefined
   配置: 折叠配置
-  flush: () => Promise<void>
-  signal?: AbortSignal | undefined
+  刷新: () => Promise<void>
+  取消信号?: AbortSignal | undefined
 }): Promise<折叠结果> {
-  const { agent, meter, 状态, 配置 } = 参数
-  const 会话 = agent.session
+  const { 代理, 计量器, 状态, 配置 } = 参数
+  const 会话 = 代理.session
   // 先做便宜的长度校验与范围校验，再校验摘要信息清单，保证报错顺序稳定。
-  断言摘要有效(参数.summary, { maxLength: 配置.maxSummaryChars })
-  const start = 解析引用(参数.startRef, 'startRef', 状态)
-  const end = 解析引用(参数.endRef, 'endRef', 状态)
+  断言摘要有效(参数.摘要原文, { 最长: 配置.maxSummaryChars })
+  const 起点 = 解析引用(参数.起点引用, 'startRef', 状态)
+  const 终点 = 解析引用(参数.终点引用, 'endRef', 状态)
   const 节点 = 会话.surface.nodes
-  const 起索引 = 节点.indexOf(start)
-  const 止索引 = 节点.indexOf(end)
+  const 起索引 = 节点.indexOf(起点)
+  const 止索引 = 节点.indexOf(终点)
   if (起索引 < 0 || 止索引 < 0) throw new Error('压缩范围中的消息引用已不存在于当前可见历史，请先调用 context_status 获取最新范围')
   if (止索引 < 起索引) throw new Error('压缩范围的结束位置不能早于开始位置')
   if (止索引 >= 保护起点(会话, 配置)) throw new Error('压缩范围触及最近消息保护区，请选择更早的历史')
@@ -88,55 +88,55 @@ export async function 提交原生折叠(参数: {
     可折节点++
   }
   if (可折节点 === 0) {
-    return { blockId: '', tier: 1, compressedTokens: 0, shadowedCount: 0, noop: true }
+    return { 块号: '', 层级: 1, 已压缩令牌: 0, 覆盖节点数: 0, 空操作: true }
   }
 
   const 原文字符 = 节点.slice(起索引, 止索引 + 1).reduce((总数, 序号) => 总数 + 消息文本(会话, 序号).length, 0)
   if (原文字符 < 配置.minCompressRange) {
     throw new Error(`压缩范围只有 ${原文字符} 个字符，低于 ${配置.minCompressRange}；请合并相邻范围（见 context_status 的候选范围），或保留原文`)
   }
-  const 摘要 = 断言摘要合格(参数.summary, {
-    maxLength: 配置.maxSummaryChars,
+  const 摘要 = 断言摘要合格(参数.摘要原文, {
+    最长: 配置.maxSummaryChars,
     最少类别: 配置.minSummaryCategories,
     强制清单: 配置.enforceSummaryChecklist,
   })
   const 父块 = 状态块表(状态)
   const 直接父块号 = [...new Set(节点.slice(起索引, 止索引 + 1).map(序号 => 状态.byReplacementSeq[String(序号)]).filter((值): 值 is string => 值 !== undefined))]
-  const tier = 推导层级(直接父块号.map(块号 => 父块.get(块号)).filter((块): 块 is NonNullable<typeof 块> => 块 !== undefined))
-  const blockId = `b${String(状态.nextBlockNumber).padStart(5, '0')}`
-  const 路由 = 当前路由(会话, agent)
-  const 标题 = 参数.topic?.trim()
-  const 摘要头 = `【上下文 ${blockId} · T${tier}】${标题 ? `\n主题：${标题}` : ''}`
+  const 等级 = 推导层级(直接父块号.map(块号 => 父块.get(块号)).filter((块): 块 is NonNullable<typeof 块> => 块 !== undefined))
+  const 块号 = `b${String(状态.nextBlockNumber).padStart(5, '0')}`
+  const 路由 = 当前路由(会话, 代理)
+  const 标题 = 参数.主题?.trim()
+  const 摘要头 = `【上下文 ${块号} · T${等级}】${标题 ? `\n主题：${标题}` : ''}`
   let 结果: Awaited<ReturnType<typeof compactSurfaceRegion>>
   try {
     结果 = await compactSurfaceRegion({
-      meter,
+      meter: 计量器,
       summarize: async () => ({
         summary: [{ type: 'text', text: `${摘要头}\n\n${摘要}` }],
         ...路由,
       }),
       recover: () => false,
-    }, 会话, start, end, agent, {
+    }, 会话, 起点, 终点, 代理, {
       owner: 'current-turn',
       stability: 'selected-span',
-      flush: 参数.flush,
-    }, 参数.signal)
+      flush: 参数.刷新,
+    }, 参数.取消信号)
   } catch (错误) {
     for (let 序号 = 会话.seq - 1; 序号 >= 0; 序号--) {
       const 事件 = 会话.eventAt(序号 as SessionSeq)
       if (事件?.type !== 'compaction/summary') continue
       const 已写摘要 = 事件.data.summary.some(块 => 块.type === 'text' && 块.text.includes(摘要头))
       if (已写摘要) {
-        throw new Error(`折叠 ${blockId} 的摘要事件已经写入；后续提交或持久化失败。请先用 context_status 检查状态，不要直接重试。原因：${错误 instanceof Error ? 错误.message : String(错误)}`, { cause: 错误 })
+        throw new Error(`折叠 ${块号} 的摘要事件已经写入；后续提交或持久化失败。请先用 context_status 检查状态，不要直接重试。原因：${错误 instanceof Error ? 错误.message : String(错误)}`, { cause: 错误 })
       }
     }
     throw 错误
   }
   return {
-    blockId,
-    tier,
-    compressedTokens: 结果.shadowedTokenCount,
-    shadowedCount: 结果.shadowedSeqs.length,
-    noop: false,
+    块号,
+    层级: 等级,
+    已压缩令牌: 结果.shadowedTokenCount,
+    覆盖节点数: 结果.shadowedSeqs.length,
+    空操作: false,
   }
 }

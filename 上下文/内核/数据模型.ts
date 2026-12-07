@@ -28,20 +28,20 @@ export interface 压缩块 {
 
 /** 一条候选可压缩范围的摘要，供纯决策层使用。 */
 export interface 候选范围摘要 {
-  readonly startRef: string
-  readonly endRef: string
-  readonly tokens: number
-  /** 原始字符数；缺省时按 tokens×4 估算（上游 pendingByTier 同款兜底）。 */
-  readonly chars?: number | undefined
+  readonly 起点引用: string
+  readonly 终点引用: string
+  readonly 令牌数: number
+  /** 原始字符数；缺省时按 令牌数×4 估算（上游 pendingByTier 同款兜底）。 */
+  readonly 字符数?: number | undefined
 }
 
 /** 单个层级的待压缩质量与目标。 */
 export interface 分层待压缩 {
-  readonly tokens: number
+  readonly 令牌数: number
   /** T1：消息范围目标。 */
-  readonly ranges?: readonly 候选范围摘要[]
+  readonly 范围列表?: readonly 候选范围摘要[]
   /** T2/T3：块蒸馏目标。 */
-  readonly blocks?: readonly string[]
+  readonly 块号列表?: readonly string[]
 }
 
 /** T1/T2/T3 的待压缩分层。 */

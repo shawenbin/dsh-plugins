@@ -92,18 +92,18 @@ export const Config = z.object({
   maxPinnedFacts: z.number().step(1).min(0).default(20).volatile(),
 })
 
-interface 配置引用<T> { get: () => T }
+interface 配置引用<配置值> { get: () => 配置值 }
 
 /** 同时接受测试中的普通值和 Loader 注入的 volatile 引用。 */
 export type 插件配置输入 = {
-  [K in keyof 插件配置]?: 插件配置[K] | 配置引用<插件配置[K]>
+  [键 in keyof 插件配置]?: 插件配置[键] | 配置引用<插件配置[键]>
 }
 
-function 解引用<T>(值: T | 配置引用<T> | undefined, 默认值: T): T {
+function 解引用<配置值>(值: 配置值 | 配置引用<配置值> | undefined, 默认值: 配置值): 配置值 {
   if (值 !== null && typeof 值 === 'object' && 'get' in 值 && typeof 值.get === 'function') {
-    return (值 as 配置引用<T>).get() ?? 默认值
+    return (值 as 配置引用<配置值>).get() ?? 默认值
   }
-  return (值 ?? 默认值) as T
+  return (值 ?? 默认值) as 配置值
 }
 
 /**

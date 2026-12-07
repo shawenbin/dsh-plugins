@@ -15,19 +15,19 @@ function 引用跨度(状态: 会话状态, 块: 压缩块): string {
 }
 
 export function 生成状态报告(参数: {
-  agent: Agent
-  meter: TokenMeter
+  代理: Agent
+  计量器: TokenMeter
   状态: 会话状态
   配置: 折叠配置 & { nudgeGrowthTokens: number }
   钉住事实?: readonly string[]
 }): string {
-  const { agent, meter, 状态, 配置 } = 参数
-  const 测量 = meter.measure(agent.session)
-  const 范围 = 计算可压缩范围(agent.session, meter, 配置, 状态.blocks)
+  const { 代理, 计量器, 状态, 配置 } = 参数
+  const 测量 = 计量器.measure(代理.session)
+  const 范围 = 计算可压缩范围(代理.session, 计量器, 配置, 状态.blocks)
   const 活动 = 状态.blocks.filter(块 => 块.active)
   const 行 = [
     '上下文状态',
-    `会话：${agent.session.id}`,
+    `会话：${代理.session.id}`,
     `当前请求估算：${测量.totalTokens.toLocaleString()} tokens（可见历史 ${测量.surfaceTokens.toLocaleString()}）`,
     `压缩块：${活动.length} 个活动 / ${状态.blocks.length} 个总计`,
     `累计折叠原文：${状态.compressedTokens.toLocaleString()} tokens`,
@@ -45,6 +45,6 @@ export function 生成状态报告(参数: {
   for (const 条目 of 钉住) 行.push(`- ${条目}`)
   行.push('', '可压缩范围：')
   if (范围.length === 0) 行.push('（当前没有满足最小规模的范围）')
-  for (const 项 of 范围.slice(0, 12)) 行.push(`- ${项.startRef}–${项.endRef} · T${项.tier}${项.blockIds === undefined ? '' : ` · ${项.blockIds.length} 个源块`} · ${项.count} 个节点 · 约 ${项.tokens} tokens${项.crossesBlock ? ' · 跨块边界（按位置折叠）' : ''}`)
+  for (const 项 of 范围.slice(0, 12)) 行.push(`- ${项.起点引用}–${项.终点引用} · T${项.层级}${项.源块号 === undefined ? '' : ` · ${项.源块号.length} 个源块`} · ${项.节点数} 个节点 · 约 ${项.令牌数} tokens${项.跨块 ? ' · 跨块边界（按位置折叠）' : ''}`)
   return 行.join('\n')
 }

@@ -51,13 +51,13 @@ export interface 状态读取器 {
 /** 按当前设置解释存活轮数；不改写投影状态，未变化时保留原引用。 */
 export function 应用提升阈值(状态: 会话状态, 提升阈值: number): 会话状态 {
   let 变化 = false
-  const blocks = 状态.blocks.map((块) => {
-    const generation = (块.survivedCount ?? 0) >= 提升阈值 ? 'old' as const : 'young' as const
-    if (块.generation === generation) return 块
+  const 块列表 = 状态.blocks.map((块) => {
+    const 代际 = (块.survivedCount ?? 0) >= 提升阈值 ? 'old' as const : 'young' as const
+    if (块.generation === 代际) return 块
     变化 = true
-    return { ...块, generation }
+    return { ...块, generation: 代际 }
   })
-  return 变化 ? { ...状态, blocks } : 状态
+  return 变化 ? { ...状态, blocks: 块列表 } : 状态
 }
 
 declare module '@deepseek-ai/dsh-session-projection/types' {
@@ -106,14 +106,14 @@ function 文本(内容: readonly ContentBlock[]): string {
   return 内容.filter(块 => 块.type === 'text').map(块 => 块.text).join('\n')
 }
 
-function 标识摘要(摘要: readonly ContentBlock[]): { blockId: string; tier: 层级; source: 'context' | 'native'; preview: string; 全文: string } {
+function 标识摘要(摘要: readonly ContentBlock[]): { 块号: string; 层级: 层级; 来源: 'context' | 'native'; 预览: string; 全文: string } {
   const 全文 = 文本(摘要)
   const 匹配 = /^【上下文\s+(b\d+)\s+·\s+T([123])】/.exec(全文)
   return {
-    blockId: 匹配?.[1] ?? '',
-    tier: 匹配 === null ? 1 : Number(匹配[2]) as 层级,
-    source: 匹配 === null ? 'native' : 'context',
-    preview: 全文.slice(0, 240),
+    块号: 匹配?.[1] ?? '',
+    层级: 匹配 === null ? 1 : Number(匹配[2]) as 层级,
+    来源: 匹配 === null ? 'native' : 'context',
+    预览: 全文.slice(0, 240),
     全文,
   }
 }
@@ -145,23 +145,23 @@ function 应用摘要(状态: 会话状态, 事件: Extract<SessionEvent, { type
   const 标识 = 标识摘要(数据.summary)
   const 直接父块 = [...new Set(数据.shadowedSeqs.map(序号 => 状态.byReplacementSeq[String(序号)]).filter((值): 值 is string => 值 !== undefined))]
   const 父层级 = 直接父块.map(块号 => 状态.blocks.find(块 => 块.blockId === 块号)?.tier ?? 1)
-  const 推导层级 = Math.min(3, 1 + Math.max(0, ...父层级)) as 层级
-  const 候选块号 = 标识.source === 'context' && 标识.blockId.length > 0
-    ? 标识.blockId
+  const 推算层级 = Math.min(3, 1 + Math.max(0, ...父层级)) as 层级
+  const 候选块号 = 标识.来源 === 'context' && 标识.块号.length > 0
+    ? 标识.块号
     : `native-${数据.compactionId.slice(0, 12)}`
-  const blockId = 状态.blocks.some(块 => 块.blockId === 候选块号)
+  const 块号 = 状态.blocks.some(块 => 块.blockId === 候选块号)
     ? `${候选块号}-${事件.seq}`
     : 候选块号
   const 新块: 压缩块 = {
-    blockId,
+    blockId: 块号,
     compactionId: 数据.compactionId,
     summarySeq: 事件.seq,
-    tier: 标识.source === 'context' ? 标识.tier : 推导层级,
+    tier: 标识.来源 === 'context' ? 标识.层级 : 推算层级,
     shadowedSeqs: [...数据.shadowedSeqs],
     directBlockIds: 直接父块,
     active: true,
-    source: 标识.source,
-    summaryPreview: 标识.preview,
+    source: 标识.来源,
+    summaryPreview: 标识.预览,
     summary: 标识.全文,
     compressedTokens: 数据.shadowedTokenCount,
     survivedCount: 0,
@@ -169,22 +169,22 @@ function 应用摘要(状态: 会话状态, 事件: Extract<SessionEvent, { type
   }
   const 父块集合 = new Set(直接父块)
   // 存活推进（上游 advanceSurvival）：本次折叠发生前仍活动的块 +1，达到阈值转 old。
-  const blocks = 状态.blocks.map(块 => {
+  const 块列表 = 状态.blocks.map(块 => {
     if (!块.active) return 块
     const 存活 = (块.survivedCount ?? 0) + 1
     const 提升 = { ...块, survivedCount: 存活, generation: 存活 >= 提升阈值 ? 'old' as const : 块.generation ?? 'young' }
     return 父块集合.has(块.blockId) ? { ...提升, active: false } : 提升
   })
-  blocks.push(新块)
-  const 最大编号 = 标识.source === 'context' && 标识.blockId.length > 0
-    ? Number(标识.blockId.slice(1)) + 1
+  块列表.push(新块)
+  const 最大编号 = 标识.来源 === 'context' && 标识.块号.length > 0
+    ? Number(标识.块号.slice(1)) + 1
     : 状态.nextBlockNumber
   const 下一状态 = {
     ...状态,
-    blocks,
+    blocks: 块列表,
     nextBlockNumber: Math.max(状态.nextBlockNumber, 最大编号),
     compressedTokens: 状态.compressedTokens + 数据.shadowedTokenCount,
-    lastBlockId: blockId,
+    lastBlockId: 块号,
     lastError: null,
   }
   return { ...下一状态, view: 生成视图(下一状态) }
@@ -202,12 +202,12 @@ function 应用事件(状态: 会话状态, 事件: SessionEvent, 提升阈值: 
     if (来源.kind !== 'compact-checkpoint') return 状态
     const 块 = 状态.blocks.find(候选 => 候选.compactionId === 来源.compactionId)
     if (块 === undefined || 块.replacementSeq === 事件.seq) return 状态
-    const blocks = 状态.blocks.map(候选 => 候选.compactionId === 来源.compactionId
+    const 块列表 = 状态.blocks.map(候选 => 候选.compactionId === 来源.compactionId
       ? { ...候选, replacementSeq: 事件.seq }
       : 候选)
     const 下一状态 = {
       ...状态,
-      blocks,
+      blocks: 块列表,
       byReplacementSeq: { ...状态.byReplacementSeq, [String(事件.seq)]: 块.blockId },
     }
     return { ...下一状态, view: 生成视图(下一状态) }

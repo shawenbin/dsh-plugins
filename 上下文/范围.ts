@@ -6,21 +6,21 @@ import { 助手实体, 仅思考, 消息文本, 是否摘要节点 } from './消
 import type { 压缩块 } from './内核/索引.ts'
 
 export interface 可压缩范围 {
-  startRef: string
-  endRef: string
-  tokens: number
-  count: number
+  起点引用: string
+  终点引用: string
+  令牌数: number
+  节点数: number
   /** 原始字符数：T1 用它过 minCompressRange 门槛。 */
-  chars: number
+  字符数: number
   /** 折叠后产生的块层级：消息范围为 T1，块蒸馏为 T2/T3。 */
-  tier: 1 | 2 | 3
+  层级: 1 | 2 | 3
   /**
    * 区间内含有摘要 checkpoint 时，节点按“位置”排列而 seq 不再单调，
    * 引用对可能出现 start > end 的数字顺序。折叠按位置解析，仍然正确。
    */
-  crossesBlock: boolean
+  跨块: boolean
   /** 块蒸馏范围包含的源块号。 */
-  blockIds?: readonly string[]
+  源块号?: readonly string[]
 }
 
 export interface 范围配置 extends 保护配置 {
@@ -87,13 +87,13 @@ export function 计算可压缩范围(
     }
     if (起点 >= 保护) break
 
-    let tokens = 0
+    let 累计令牌 = 0
     let 终点 = 起点
     for (; 终点 < 保护; 终点++) {
       if (!可折(终点)) break
-      tokens += 节点[终点]!.tokens
+      累计令牌 += 节点[终点]!.tokens
       if (
-        tokens >= 配置.nudgeGrowthTokens &&
+        累计令牌 >= 配置.nudgeGrowthTokens &&
         toolPairingBalancedAfter(会话, 节点[终点]!.seq)
       ) {
         终点++
@@ -116,19 +116,19 @@ export function 计算可压缩范围(
     有效终点 = 调整.止
 
     const 片段 = 节点.slice(起点, 有效终点 + 1)
-    const chars = 片段.reduce(
+    const 字符数 = 片段.reduce(
       (合计, 节点项) => 合计 + 消息文本(会话, 节点项.seq).length,
       0,
     )
-    if (chars >= 配置.minCompressRange) {
+    if (字符数 >= 配置.minCompressRange) {
       结果.push({
-        startRef: 引用(片段[0]!.seq),
-        endRef: 引用(片段.at(-1)!.seq),
-        tokens: 片段.reduce((和, 节点项) => 和 + 节点项.tokens, 0),
-        count: 片段.length,
-        chars,
-        tier: 1,
-        crossesBlock: 片段.some(
+        起点引用: 引用(片段[0]!.seq),
+        终点引用: 引用(片段.at(-1)!.seq),
+        令牌数: 片段.reduce((和, 节点项) => 和 + 节点项.tokens, 0),
+        节点数: 片段.length,
+        字符数,
+        层级: 1,
+        跨块: 片段.some(
           (节点项, 索引) => 索引 > 0 && 节点项.seq < 片段[索引 - 1]!.seq,
         ),
       })
@@ -159,14 +159,14 @@ export function 计算可压缩范围(
       const 尾 = 组[组.length - 1]!
       const 片段 = 节点.slice(首.索引, 尾.索引 + 1)
       结果.push({
-        startRef: 首.块.blockId,
-        endRef: 尾.块.blockId,
-        tokens: 片段.reduce((和, 节点项) => 和 + 节点项.tokens, 0),
-        count: 片段.length,
-        chars: 片段.reduce((和, 节点项) => 和 + 节点项.tokens * 4, 0),
-        tier: (源层 + 1) as 2 | 3,
-        crossesBlock: true,
-        blockIds: 组.map((项) => 项.块.blockId),
+        起点引用: 首.块.blockId,
+        终点引用: 尾.块.blockId,
+        令牌数: 片段.reduce((和, 节点项) => 和 + 节点项.tokens, 0),
+        节点数: 片段.length,
+        字符数: 片段.reduce((和, 节点项) => 和 + 节点项.tokens * 4, 0),
+        层级: (源层 + 1) as 2 | 3,
+        跨块: true,
+        源块号: 组.map((项) => 项.块.blockId),
       })
       组 = []
     }
@@ -178,7 +178,7 @@ export function 计算可压缩范围(
   }
 
   // 块表只用于存在性校验（保留参数语义，避免调用方传错块号）。
-  return 结果.sort((甲, 乙) => 甲.tier - 乙.tier)
+  return 结果.sort((甲, 乙) => 甲.层级 - 乙.层级)
 }
 
 /** reasoning-pair：范围边界落在思考块时与相邻助手实体一起折叠。 */

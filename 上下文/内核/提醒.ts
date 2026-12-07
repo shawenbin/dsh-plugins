@@ -113,9 +113,9 @@ export interface 提醒决策 {
 }
 
 const 空分层: 待压缩分层 = {
-  1: { tokens: 0 },
-  2: { tokens: 0 },
-  3: { tokens: 0 },
+  1: { 令牌数: 0 },
+  2: { 令牌数: 0 },
+  3: { 令牌数: 0 },
 }
 
 const 空状态: 提醒状态 = {
@@ -246,11 +246,11 @@ export function 记录压缩成功(
  * 否则 apply 侧会整段拒绝（上游 pendingByTier 的 chars 门槛）。
  */
 function 有效T1(分层: 待压缩分层, 最小范围: number): number {
-  const 范围们 = 分层[1].ranges
-  if (范围们 === undefined || 最小范围 <= 0) return 分层[1].tokens
+  const 范围们 = 分层[1].范围列表
+  if (范围们 === undefined || 最小范围 <= 0) return 分层[1].令牌数
   return 范围们
-    .filter((范围) => (范围.chars ?? 范围.tokens * 4) >= 最小范围)
-    .reduce((合计, 范围) => 合计 + 范围.tokens, 0)
+    .filter((范围) => (范围.字符数 ?? 范围.令牌数 * 4) >= 最小范围)
+    .reduce((合计, 范围) => 合计 + 范围.令牌数, 0)
 }
 
 export function 决定提醒(输入: 提醒输入): 提醒决策 {
@@ -286,9 +286,9 @@ export function 决定提醒(输入: 提醒输入): 提醒决策 {
     (输入.pendingTokens === undefined
       ? 空分层
       : {
-          1: { tokens: 输入.pendingTokens },
-          2: { tokens: 0 },
-          3: { tokens: 0 },
+          1: { 令牌数: 输入.pendingTokens },
+          2: { 令牌数: 0 },
+          3: { 令牌数: 0 },
         })
 
   const 超限 = 使用率 >= 配置.pressureRatio
@@ -325,11 +325,11 @@ export function 决定提醒(输入: 提醒输入): 提醒决策 {
   const 增长 = 当前token - 增长基准
 
   const T1有效 = 有效T1(分层, 配置.minCompressRange)
-  const T2 = 分层[2].tokens
-  const T3 = 分层[3].tokens
+  const T2 = 分层[2].令牌数
+  const T3 = 分层[3].令牌数
   const 最大待压缩 = Math.max(0, T1有效, T2, T3)
-  const T2块数 = 分层[2].blocks?.length ?? 0
-  const T3块数 = 分层[3].blocks?.length ?? 0
+  const T2块数 = 分层[2].块号列表?.length ?? 0
+  const T3块数 = 分层[3].块号列表?.length ?? 0
 
   const 二层阈值 = Math.round(
     增长步 * (配置.tier2GrowthMultiplier ?? 1.5),
@@ -386,7 +386,7 @@ export function 决定提醒(输入: 提醒输入): 提醒决策 {
     let 最优: 压缩层级 | null = null
     let 最优质量 = 0
     for (const 层 of 候选) {
-      const 质量 = 分层[层].tokens
+      const 质量 = 分层[层].令牌数
       if (质量 > 最优质量) {
         最优质量 = 质量
         最优 = 层
@@ -483,7 +483,7 @@ export function 决定提醒(输入: 提醒输入): 提醒决策 {
       const 可达: string[] = []
       for (const 层 of [1, 2, 3] as const) {
         if (配置.tiers.enabled || 层 === 1) {
-          if (分层[层].tokens >= 层阈值[层]) 可达.push(`T${层} ${分层[层].tokens}`)
+          if (分层[层].令牌数 >= 层阈值[层]) 可达.push(`T${层} ${分层[层].令牌数}`)
         }
       }
       const 阻塞: string[] = []
@@ -528,7 +528,7 @@ export function 决定提醒(输入: 提醒输入): 提醒决策 {
     reason: 原因,
     usage: 使用率,
     state: 末状态,
-    targetBlocks: 目标层 === null ? [] : (分层[目标层].blocks ?? []),
+    targetBlocks: 目标层 === null ? [] : (分层[目标层].块号列表 ?? []),
     breakdown: {
       usage: 使用率,
       growth: 增长,
