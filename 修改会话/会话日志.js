@@ -158,13 +158,46 @@ function 定位轮次(事件列表, 轮次) {
   const 起 = 提问下标 === -1 ? 开始下标 : Math.min(开始下标, 提问下标)
   const 止 = 结束下标 === -1 ? 事件列表.length - 1 : 结束下标
   const 提问事件 = 提问下标 === -1 ? undefined : 事件列表[提问下标]
-  const promptMessageId = 提问事件?.data?.id
+  const 提问消息标识 = 提问事件?.data?.id
   return {
     轮次,
     startSeq: 事件列表[起].seq,
     endSeq: 事件列表[止].seq,
+    进行中: 结束下标 === -1,
     promptText: 取出文本(提问事件?.data),
-    ...(typeof promptMessageId === 'string' ? { promptMessageId } : {}),
+    ...(typeof 提问消息标识 === 'string' ? { promptMessageId: 提问消息标识 } : {}),
+  }
+}
+
+function 自有替换区间(事件) {
+  if (事件?.type !== 'user/message' || !String(事件.data?.id ?? '').startsWith('session-editor-')) return undefined
+  const 区间 = 事件.data?.source?.sessionEditor
+  if (区间?.version !== 1 || !是安全整数(区间.startSeq) || !是安全整数(区间.endSeq) || 区间.startSeq > 区间.endSeq) {
+    return undefined
+  }
+  return { startSeq: 区间.startSeq, endSeq: 区间.endSeq }
+}
+
+/** 自有 replacement 追加在日志尾部，不能按它前面的 turn/start 重新猜所属轮次。 */
+function 按自有替换取轮次(事件列表, 命中) {
+  const 区间 = 自有替换区间(命中)
+  if (区间 === undefined) return undefined
+  const 原始区间 = 事件列表.filter((事件) => 事件.seq >= 区间.startSeq && 事件.seq <= 区间.endSeq)
+  const 轮次 = 原始区间.find((事件) => 事件.type === 'turn/start')?.data?.turn
+  if (typeof 轮次 !== 'number') return undefined
+  const 原轮次 = 定位轮次(事件列表, 轮次)
+  if (原轮次 === undefined) return undefined
+  const 替换序号列表 = 事件列表.filter((事件) => {
+    const 候选 = 自有替换区间(事件)
+    return 候选?.startSeq === 区间.startSeq && 候选?.endSeq === 区间.endSeq
+  }).map((事件) => 事件.seq)
+  const 提问消息标识 = 命中.data?.id
+  return {
+    ...原轮次,
+    ...区间,
+    promptText: 取出文本(命中.data),
+    ...(typeof 提问消息标识 === 'string' ? { promptMessageId: 提问消息标识 } : {}),
+    replacementSeqs: 替换序号列表,
   }
 }
 
@@ -172,6 +205,8 @@ function 定位轮次(事件列表, 轮次) {
 function 按序号取轮次(事件列表, 序号) {
   const 命中下标 = 事件列表.findIndex((事件) => 事件.seq === 序号)
   if (命中下标 < 0) return undefined
+  const 命中 = 事件列表[命中下标]
+  if (String(命中.data?.id ?? '').startsWith('session-editor-')) return 按自有替换取轮次(事件列表, 命中)
   let 开始下标 = -1
   for (let 下标 = 命中下标; 下标 >= 0; 下标 -= 1) {
     if (事件列表[下标].type === 'turn/start') {
@@ -183,14 +218,13 @@ function 按序号取轮次(事件列表, 序号) {
   if (开始下标 < 0) return undefined
   const 这一轮 = 定位轮次(事件列表, 事件列表[开始下标].data?.turn)
   if (这一轮 === undefined) return undefined
-  const 命中 = 事件列表[命中下标]
-  const promptMessageId = 命中.data?.id
+  const 提问消息标识 = 命中.data?.id
   return {
     ...这一轮,
     startSeq: Math.min(这一轮.startSeq, 序号),
     promptText: 取出文本(命中.data),
-    ...(typeof promptMessageId === 'string'
-      ? { promptMessageId }
+    ...(typeof 提问消息标识 === 'string'
+      ? { promptMessageId: 提问消息标识 }
       : { promptMessageId: 这一轮.promptMessageId }),
   }
 }
@@ -416,8 +450,8 @@ export function 计划重写(日志, 删除任务) {
     }
   }
 
-  const deleteSeqs = [...被删集合].sort((左, 右) => 左 - 右)
-  if (deleteSeqs.length > 0) {
+  const 删除序号 = [...被删集合].sort((左, 右) => 左 - 右)
+  if (删除序号.length > 0) {
     for (const 事件 of 事件列表) {
       if (被删集合.has(事件.seq)) continue
       if (事件.ignorable === true || !已知可迁移事件类型.has(事件.type)) {
@@ -433,7 +467,7 @@ export function 计划重写(日志, 删除任务) {
     completed: 任务状态.every((任务) => 任务.completed === true),
     blocked: 任务状态.some((任务) => 任务.blocked === true),
     tasks: 任务状态,
-    deleteSeqs,
+    deleteSeqs: 删除序号,
     deletedTurns: [...被删轮次].sort((左, 右) => 左 - 右),
     sourceEventCount: 事件列表.length,
     sourceLastSeq: 事件列表.at(-1)?.seq ?? -1,
@@ -554,9 +588,9 @@ export function 应用重写计划(日志, 计划) {
     if (被删轮次.has(轮次)) throw new Error(`存活事件仍引用已删除 turn ${轮次}`)
     return 轮次 - [...被删轮次].filter((删除) => 删除 < 轮次).length
   }
-  const events = 存活.map((事件) => 重编号事件(事件, 映射, 映射轮次))
+  const 结果事件列表 = 存活.map((事件) => 重编号事件(事件, 映射, 映射轮次))
   if (系统头插入下标 !== undefined) {
-    const 步骤 = events[系统头插入下标 - 1]
+    const 步骤 = 结果事件列表[系统头插入下标 - 1]
     const 新系统头 = {
       ...系统头链.最新事件,
       seq: 系统头插入下标,
@@ -564,7 +598,7 @@ export function 应用重写计划(日志, 计划) {
       data: { ...系统头链.最新事件.data, turn: 步骤.data.turn, step: 步骤.data.step },
     }
     delete 新系统头.sourceEventSeqs
-    events.splice(系统头插入下标, 0, 新系统头)
+    结果事件列表.splice(系统头插入下标, 0, 新系统头)
   }
-  return { ...日志, events }
+  return { ...日志, events: 结果事件列表 }
 }

@@ -49,35 +49,35 @@ function 校验操作(值) {
 }
 
 /**
- * @param ctx Host 上下文。
+ * @param 宿主 Host 上下文。
  * @returns 当前插件实例独占的操作表；调用者负责 close()。
  */
-export async function 打开操作存储(ctx) {
-  const domain = await ctx.storageDomain.open({
+export async function 打开操作存储(宿主) {
+  const 域 = await 宿主.storageDomain.open({
     name: 'session_editor',
     version: 2,
     layout: 'per-record',
     // 损坏记录必须阻止启动，不能静默丢成“没有待办”。
     tables: { operations: { valueSchema: { parse: 校验操作 } } },
   })
-  const table = domain.table('operations')
+  const 数据表 = 域.table('operations')
   let 已关闭 = false
   return {
-    get(requestId) {
-      return table.get(requestId)
+    get(请求标识) {
+      return 数据表.get(请求标识)
     },
     list() {
-      return [...table.entries()].map(([, 操作]) => 操作)
+      return [...数据表.entries()].map(([, 操作]) => 操作)
     },
     async put(操作) {
       if (已关闭) throw new Error('session-editor 操作表已关闭')
       校验操作(操作)
-      await table.put(操作.requestId, 操作)
+      await 数据表.put(操作.requestId, 操作)
       return 操作
     },
-    async update(requestId, 变换) {
+    async update(请求标识, 变换) {
       if (已关闭) throw new Error('session-editor 操作表已关闭')
-      return table.update(requestId, (当前) => {
+      return 数据表.update(请求标识, (当前) => {
         const 更新 = 变换(当前)
         校验操作(更新)
         return 更新
@@ -86,7 +86,7 @@ export async function 打开操作存储(ctx) {
     async close() {
       if (已关闭) return
       已关闭 = true
-      await domain.close()
+      await 域.close()
     },
   }
 }

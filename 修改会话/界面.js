@@ -31,8 +31,8 @@ window.__ModuleLoader__.load({
         },
       ],
     };
-    const 编解码 = (typeSymbol, jsonSchema) => ({
-      mode: 'strict', typeSymbol, jsonSchema, create: () => ({ parse: (值) => 值 }),
+    const 编解码 = (类型符号, JSON模式) => ({
+      mode: 'strict', typeSymbol: 类型符号, jsonSchema: JSON模式, create: () => ({ parse: (值) => 值 }),
     });
     const 请求编解码 = 编解码('dsh-session-editor#ExecuteRequest', 请求Schema);
     const 结果编解码 = 编解码('dsh-session-editor#ExecuteResult', 结果Schema);
@@ -48,9 +48,9 @@ window.__ModuleLoader__.load({
       }],
     };
 
-    async function 调用宿主(ctx, 载荷) {
+    async function 调用宿主(宿主, 载荷) {
       // mutation 不设置备用通道：传输结果未知时换通道重发可能重复修改历史。
-      const 回复 = await ctx.remote.sessionEditor.execute(载荷);
+      const 回复 = await 宿主.remote.sessionEditor.execute(载荷);
       if (!回复 || typeof 回复.ok !== 'boolean') throw new Error('Host 返回了无法识别的响应');
       if (!回复.ok) throw new Error(String(回复.error?.message || 回复.error?.code || '请求失败'));
       const 业务 = 回复.value;
@@ -128,161 +128,178 @@ window.__ModuleLoader__.load({
       const 旧命令 = new Set();
       let 隐藏注销 = null;
       let 重建待排 = false;
-      let 当前ctx = null;
+      let 当前宿主 = null;
 
       const 定义 = {
         kind: 'session-editor.hidden-message', target: 'chat',
-        match(event) {
+        match(事件) {
           // 仅兼容旧版传输留下的事件；新版 RPC 不再产生 command/run/done。
-          if (event.type === 'command/run' && event.data?.name === 'se') {
-            const id = String(event.data.commandId ?? '');
-            if (id) 旧命令.add(id);
-            return { id: 'session-editor-old-command-' + id, role: 'start', exclusive: true };
+          if (事件.type === 'command/run' && 事件.data?.name === 'se') {
+            const 命令标识 = String(事件.data.commandId ?? '');
+            if (命令标识) 旧命令.add(命令标识);
+            return { id: 'session-editor-old-command-' + 命令标识, role: 'start', exclusive: true };
           }
-          if (event.type === 'command/done' && 旧命令.has(String(event.data?.commandId))) {
-            const id = String(event.data.commandId);
-            旧命令.delete(id);
-            return { id: 'session-editor-old-command-' + id, role: 'start', exclusive: true };
+          if (事件.type === 'command/done' && 旧命令.has(String(事件.data?.commandId))) {
+            const 命令标识 = String(事件.data.commandId);
+            旧命令.delete(命令标识);
+            return { id: 'session-editor-old-command-' + 命令标识, role: 'start', exclusive: true };
           }
-          if (!隐藏事件.has(event)) return null;
-          return { id: 'session-editor-hidden-' + event.seq + '-' + event.time, role: 'start', exclusive: true };
+          if (!隐藏事件.has(事件)) return null;
+          return { id: 'session-editor-hidden-' + 事件.seq + '-' + 事件.time, role: 'start', exclusive: true };
         },
-        start: (_context, match) => ({ seq: match.event.seq }),
-        update: (context) => context.state,
+        start: (_上下文, 命中) => ({ seq: 命中.event.seq }),
+        update: (上下文) => 上下文.state,
         buildViewNode: () => null,
       };
-      function 注册(ctx) {
-        当前ctx = ctx;
-        if (隐藏注销 === null) 隐藏注销 = ctx.uiConversation.events.register(定义);
+      function 注册(宿主) {
+        当前宿主 = 宿主;
+        if (隐藏注销 === null) 隐藏注销 = 宿主.uiConversation.events.register(定义);
       }
       function 安排重建() {
-        if (重建待排 || 当前ctx === null) return;
+        if (重建待排 || 当前宿主 === null) return;
         重建待排 = true;
         queueMicrotask(() => {
           重建待排 = false;
-          const ctx = 当前ctx;
-          if (ctx === null) return;
+          const 宿主 = 当前宿主;
+          if (宿主 === null) return;
           if (隐藏注销 !== null) { try { 隐藏注销(); } catch { /* 已释放 */ } }
           隐藏注销 = null;
-          注册(ctx);
+          注册(宿主);
         });
       }
-      const 事件 = (项) => (项 && 项.event) || 项;
-      const 消息载荷 = (event) => event?.data;
-      const 是替换 = (event) => event?.type === 'user/message'
-        && String(消息载荷(event)?.id ?? '').startsWith('session-editor-')
-        && (消息载荷(event)?.source?.sessionEditor?.version === 1
-          || (event.surfaceOp !== 'append' && event.surfaceOp?.op === 'replace'));
-      const 是墓碑 = (event) => {
-        if (!是替换(event)) return false;
-        const 消息 = 消息载荷(event);
+      const 取事件 = (项) => (项 && 项.event) || 项;
+      const 消息载荷 = (事件) => 事件?.data;
+      const 是替换 = (事件) => 事件?.type === 'user/message'
+        && String(消息载荷(事件)?.id ?? '').startsWith('session-editor-')
+        && (消息载荷(事件)?.source?.sessionEditor?.version === 1
+          || (事件.surfaceOp !== 'append' && 事件.surfaceOp?.op === 'replace'));
+      const 是墓碑 = (事件) => {
+        if (!是替换(事件)) return false;
+        const 消息 = 消息载荷(事件);
         if (消息?.source?.sessionEditor?.tombstone === true) return true;
         // 兼容 0.3.x 已写入的用户占位气泡；编辑后的正常提问不能隐藏。
-        return event.type === 'user/message' && (消息?.content || []).some((块) =>
+        return 事件.type === 'user/message' && (消息?.content || []).some((块) =>
           块?.type === 'text' && 块.text === '（这一轮对话已被用户删除，不要再引用它。）');
       };
 
-      function 完整区间(events, replacement) {
-        const 操作 = replacement.surfaceOp;
-        const 元数据 = 消息载荷(replacement)?.source?.sessionEditor;
+      function 完整区间(事件列表, 替换) {
+        const 操作 = 替换.surfaceOp;
+        const 元数据 = 消息载荷(替换)?.source?.sessionEditor;
         if (元数据?.version === 1 && Number.isSafeInteger(元数据.startSeq) && Number.isSafeInteger(元数据.endSeq)) {
           return { startSeq: 元数据.startSeq, endSeq: 元数据.endSeq };
         }
         if (操作 === undefined || 操作 === 'append' || 操作.op !== 'replace') return undefined;
         // 兼容 v0.1 替换事件：surface 区间不是整轮区间时，用同 turn 事件补齐。
-        const 表面 = events.filter((event) => event.seq >= 操作.startSeq && event.seq <= 操作.endSeq);
-        const 轮次 = new Set(表面.map((event) => event.data?.turn).filter((turn) => typeof turn === 'number'));
+        const 表面 = 事件列表.filter((事件) => 事件.seq >= 操作.startSeq && 事件.seq <= 操作.endSeq);
+        const 轮次 = new Set(表面.map((事件) => 事件.data?.turn).filter((轮次号) => typeof 轮次号 === 'number'));
         if (轮次.size !== 1) return { startSeq: 操作.startSeq, endSeq: 操作.endSeq };
-        const turn = 轮次.values().next().value;
-        const 相关 = events.filter((event) => (event.seq >= 操作.startSeq && event.seq <= 操作.endSeq) || event.data?.turn === turn);
+        const 轮次号 = 轮次.values().next().value;
+        const 相关 = 事件列表.filter((事件) => (事件.seq >= 操作.startSeq && 事件.seq <= 操作.endSeq) || 事件.data?.turn === 轮次号);
         return {
-          startSeq: Math.min(...相关.map((event) => event.seq), 操作.startSeq),
-          endSeq: Math.max(...相关.map((event) => event.seq), 操作.endSeq),
+          startSeq: Math.min(...相关.map((事件) => 事件.seq), 操作.startSeq),
+          endSeq: Math.max(...相关.map((事件) => 事件.seq), 操作.endSeq),
         };
       }
-      function 同步(ctx, sessionId) {
-        const 状态 = 会话.get(sessionId);
-        const source = 状态?.source;
-        if (!状态 || !source) return;
-        const 窗口 = source.getSnapshot();
-        if (状态.revision === 窗口.revision) return;
+      function 同步(宿主, 会话标识) {
+        const 状态 = 会话.get(会话标识);
+        const 来源 = 状态?.来源;
+        if (!状态 || !来源) return;
+        const 窗口 = 来源.getSnapshot();
+        if (状态.修订 === 窗口.revision) return;
         // 普通流式 append 只扫描新增项；只有新 replacement 或整窗变化才重建索引。
-        if (状态.revision >= 0 && 窗口.change?.kind === 'append') {
-          const 新增 = (窗口.change.entries || []).map(事件).filter(Boolean);
+        if (状态.修订 >= 0 && 窗口.change?.kind === 'append') {
+          const 新增 = (窗口.change.entries || []).map(取事件).filter(Boolean);
           if (!新增.some(是替换)) {
             let 变化 = false;
-            for (const event of 新增) {
-              if (!状态.ranges.some((范围) => event.seq >= 范围.startSeq && event.seq <= 范围.endSeq)) continue;
-              if (!状态.targets.has(event)) { 状态.targets.add(event); 隐藏事件.add(event); 变化 = true; }
+            for (const 事件 of 新增) {
+              if (!状态.区间列表.some((区间) => 事件.seq >= 区间.startSeq && 事件.seq <= 区间.endSeq)) continue;
+              if (!状态.目标集.has(事件)) { 状态.目标集.add(事件); 隐藏事件.add(事件); 变化 = true; }
             }
-            状态.revision = 窗口.revision;
+            状态.修订 = 窗口.revision;
             if (变化) 安排重建();
             return;
           }
         }
-        const events = (窗口.entries || []).map(事件).filter((event) => event && typeof event === 'object');
-        const replacements = events.filter(是替换);
-        const ranges = replacements.map((replacement) => 完整区间(events, replacement)).filter((范围) => 范围 !== undefined);
+        const 事件列表 = (窗口.entries || []).map(取事件).filter((事件) => 事件 && typeof 事件 === 'object');
+        const 替换事件列表 = 事件列表.filter(是替换);
+        const 区间列表 = 替换事件列表.map((替换) => 完整区间(事件列表, 替换)).filter((区间) => 区间 !== undefined);
         // 删除墓碑本身也不进入聊天；正常编辑 replacement 仍作为新提问显示。
-        const 新目标 = new Set(replacements.filter(是墓碑));
-        for (const event of events) {
-          if (ranges.some((范围) => event.seq >= 范围.startSeq && event.seq <= 范围.endSeq)) 新目标.add(event);
+        const 新目标 = new Set(替换事件列表.filter(是墓碑));
+        for (const 事件 of 事件列表) {
+          if (区间列表.some((区间) => 事件.seq >= 区间.startSeq && 事件.seq <= 区间.endSeq)) 新目标.add(事件);
         }
-        for (const event of 状态.targets) if (!新目标.has(event)) 隐藏事件.delete(event);
-        for (const event of 新目标) 隐藏事件.add(event);
-        状态.targets = 新目标;
-        状态.ranges = ranges;
-        状态.revision = 窗口.revision;
-        安排重建();
+        let 变化 = false;
+        for (const 事件 of 事件列表) {
+          const 应隐藏 = 新目标.has(事件);
+          if (隐藏事件.has(事件) !== 应隐藏) 变化 = true;
+          if (应隐藏) 隐藏事件.add(事件); else 隐藏事件.delete(事件);
+        }
+        状态.目标集 = 新目标;
+        状态.区间列表 = 区间列表;
+        状态.修订 = 窗口.revision;
+        // 普通 prepend/append 没有改变隐藏集合时，不重建整个 Conversation definition。
+        if (变化) 安排重建();
       }
       return {
         注册,
-        watch(ctx, sessionId) {
-          const source = ctx.sessions.binding(sessionId)?.eventSource;
-          const 旧状态 = 会话.get(sessionId);
-          if (旧状态?.source === source) { 同步(ctx, sessionId); return; }
-          try { 旧状态?.unsubscribe?.(); } catch { /* 旧 binding 已释放 */ }
-          for (const event of 旧状态?.targets || []) 隐藏事件.delete(event);
-          const 状态 = { source, revision: -1, targets: new Set(), ranges: [], unsubscribe: undefined };
-          会话.set(sessionId, 状态);
-          状态.unsubscribe = source?.subscribe(() => 同步(ctx, sessionId));
-          同步(ctx, sessionId);
+        监听(宿主, 会话标识) {
+          const 来源 = 宿主.sessions.binding(会话标识)?.eventSource;
+          const 旧状态 = 会话.get(会话标识);
+          if (旧状态?.来源 === 来源) { 旧状态.观察者数 += 1; 同步(宿主, 会话标识); return; }
+          try { 旧状态?.退订?.(); } catch { /* 旧 binding 已释放 */ }
+          for (const 事件 of 旧状态?.目标集 || []) 隐藏事件.delete(事件);
+          const 状态 = { 来源, 修订: -1, 目标集: new Set(), 区间列表: [], 观察者数: (旧状态?.观察者数 ?? 0) + 1, 退订: undefined };
+          会话.set(会话标识, 状态);
+          状态.退订 = 来源?.subscribe(() => 同步(宿主, 会话标识));
+          同步(宿主, 会话标识);
         },
-        隐藏范围(sessionId, startSeq, endSeq) {
-          const 状态 = 会话.get(sessionId);
+        取消监听(会话标识) {
+          const 状态 = 会话.get(会话标识);
           if (!状态) return;
-          if (!状态.ranges.some((范围) => 范围.startSeq === startSeq && 范围.endSeq === endSeq)) {
-            状态.ranges.push({ startSeq, endSeq });
+          状态.观察者数 -= 1;
+          if (状态.观察者数 > 0) return;
+          try { 状态.退订?.(); } catch { /* 旧 binding 已释放 */ }
+          // Map/source 强引用必须释放；WeakSet 标记保留，避免最后一个按钮卸载后旧删除行复活。
+          会话.delete(会话标识);
+        },
+        隐藏范围(会话标识, 起始序号, 结束序号) {
+          const 状态 = 会话.get(会话标识);
+          if (!状态) return;
+          if (!状态.区间列表.some((区间) => 区间.startSeq === 起始序号 && 区间.endSeq === 结束序号)) {
+            状态.区间列表.push({ startSeq: 起始序号, endSeq: 结束序号 });
           }
-          const binding = 当前ctx?.sessions.binding(sessionId);
-          const events = (binding?.eventSource.getSnapshot().entries || []).map(事件);
+          const 绑定 = 当前宿主?.sessions.binding(会话标识);
+          const 事件列表 = (绑定?.eventSource.getSnapshot().entries || []).map(取事件);
           let 变化 = false;
-          for (const event of events) {
-            if (event.seq < startSeq || event.seq > endSeq || 状态.targets.has(event)) continue;
-            状态.targets.add(event); 隐藏事件.add(event); 变化 = true;
+          for (const 事件 of 事件列表) {
+            if (事件.seq < 起始序号 || 事件.seq > 结束序号 || 状态.目标集.has(事件)) continue;
+            状态.目标集.add(事件); 隐藏事件.add(事件); 变化 = true;
           }
           if (变化) 安排重建();
         },
         清理() {
           if (隐藏注销 !== null) { try { 隐藏注销(); } catch { /* 已释放 */ } }
           隐藏注销 = null;
-          for (const 状态 of 会话.values()) { try { 状态.unsubscribe?.(); } catch { /* 已释放 */ } }
-          会话.clear(); 旧命令.clear(); 当前ctx = null;
+          for (const 状态 of 会话.values()) { try { 状态.退订?.(); } catch { /* 已释放 */ } }
+          会话.clear(); 旧命令.clear(); 当前宿主 = null;
         },
         // 测试只读出口，不参与运行逻辑。
-        _state: (sessionId) => 会话.get(sessionId),
+        内部状态: (会话标识) => 会话.get(会话标识),
       };
     }
 
-    function 回合操作(属性, ctx, 隐藏管理器) {
+    function 回合操作(属性, 宿主, 隐藏管理器) {
       const 消息ID = 属性.messageId;
       const 会话ID = 属性.sessionId;
       const [忙碌, 设置忙碌] = React.useState(false);
       const 同步锁 = React.useRef(false);
       const 代际 = React.useRef(0);
-      React.useEffect(() => 隐藏管理器.watch(ctx, 会话ID), [会话ID]);
       React.useEffect(() => {
-        代际.current += 1; 同步锁.current = false;
+        隐藏管理器.监听(宿主, 会话ID);
+        return () => 隐藏管理器.取消监听(会话ID);
+      }, [会话ID]);
+      React.useEffect(() => {
+        代际.current += 1; 同步锁.current = false; 设置忙碌(false);
         return () => { 代际.current += 1; 同步锁.current = false; };
       }, [会话ID, 消息ID]);
       if (typeof 会话ID !== 'string' || typeof 消息ID !== 'string') return null;
@@ -299,18 +316,17 @@ window.__ModuleLoader__.load({
         // 删除不再二次确认：点图标即执行。普通的成功保持安静，只有出错才用 root
         // 弹窗说明原因；已压缩轮次排队物理删除时仍提示延迟清理时间，避免用户误以为已落盘。
         try {
-          const 值 = await 调用宿主(ctx, { op: 'delete-round', requestId: 请求标识(), sessionId: 会话ID, messageId: 消息ID });
+          const 值 = await 调用宿主(宿主, { op: 'delete-round', requestId: 请求标识(), sessionId: 会话ID, messageId: 消息ID });
           if (代际.current !== 标记) return;
           const 提示 = 隐藏结果(值);
-          if (提示) 弹窗.打开({ title: '删除已受理', result: 提示, resultTitle: '删除已受理' });
+          if (提示) 弹窗.打开({ 标题: '删除已受理', 结果: 提示, 结果标题: '删除已受理' });
         } catch (原因) {
           console.error('[session-editor] 删除轮次失败', 原因);
           if (代际.current === 标记) {
-            弹窗.打开({ title: '删除失败', result: String(原因?.message || 原因), resultTitle: '删除失败' });
+            弹窗.打开({ 标题: '删除失败', 结果: String(原因?.message || 原因), 结果标题: '删除失败' });
           }
         } finally {
-          同步锁.current = false;
-          if (代际.current === 标记) 设置忙碌(false);
+          if (代际.current === 标记) { 同步锁.current = false; 设置忙碌(false); }
         }
       };
       const 编辑 = async () => {
@@ -319,15 +335,15 @@ window.__ModuleLoader__.load({
         const 标记 = ++代际.current;
         设置忙碌(true);
         try {
-          const 值 = await 调用宿主(ctx, { op: 'round-info', sessionId: 会话ID, messageId: 消息ID });
+          const 值 = await 调用宿主(宿主, { op: 'round-info', sessionId: 会话ID, messageId: 消息ID });
           if (代际.current !== 标记) return;
           弹窗.打开({
-            title: '编辑并重新提问', editor: { text: String(值.round?.prompt || '') },
-            confirmLabel: '保存并重新提问',
-            run: async (requestId, input) => {
-              const 结果 = await 调用宿主(ctx, {
-                op: 'edit-round', requestId, sessionId: 会话ID, messageId: 消息ID,
-                text: input.text, clientTimeZone: input.clientTimeZone,
+            标题: '编辑并重新提问', 编辑器: { 文本: String(值.round?.prompt || '') },
+            确认文案: '保存并重新提问',
+            执行: async (请求标识, 输入) => {
+              const 结果 = await 调用宿主(宿主, {
+                op: 'edit-round', requestId: 请求标识, sessionId: 会话ID, messageId: 消息ID,
+                text: 输入.文本, clientTimeZone: 输入.clientTimeZone,
               });
               return 隐藏结果(结果);
             },
@@ -335,12 +351,11 @@ window.__ModuleLoader__.load({
         } catch (原因) {
           console.error('[session-editor] 读取轮次失败', 原因);
           if (代际.current === 标记) {
-            const message = String(原因?.message || 原因);
-            弹窗.打开({ title: '无法编辑这一轮', result: message, resultTitle: '操作失败' });
+            const 消息 = String(原因?.message || 原因);
+            弹窗.打开({ 标题: '无法编辑这一轮', 结果: 消息, 结果标题: '操作失败' });
           }
         } finally {
-          同步锁.current = false;
-          if (代际.current === 标记) 设置忙碌(false);
+          if (代际.current === 标记) { 同步锁.current = false; 设置忙碌(false); }
         }
       };
 
@@ -354,152 +369,152 @@ window.__ModuleLoader__.load({
     /** shell.overlay 使用的插件私有 observable；菜单关闭不会带走确认流程。 */
     const 弹窗 = {
       当前: null, 序号: 0, 监听: new Set(),
-      发布() { for (const fn of this.监听) fn(); },
-      打开(配置) { this.当前 = { ...配置, requestId: 配置.requestId ?? 请求标识(), id: ++this.序号, busy: false, error: null, result: 配置.result ?? null }; this.发布(); },
-      关闭() { if (this.当前?.busy) return; this.当前 = null; this.发布(); },
-      // closeOnSuccess 用于"成功后不需要再让用户确认一次"的操作（整会话删除）：
-      // 成功直接关闭，失败仍由调用方写入 error 留在面板里。
+      发布() { for (const 监听函数 of this.监听) 监听函数(); },
+      打开(配置) { this.当前 = { ...配置, 请求标识: 配置.请求标识 ?? 请求标识(), 序号: ++this.序号, 忙碌: false, 错误: null, 结果: 配置.结果 ?? null }; this.发布(); },
+      关闭() { if (this.当前?.忙碌) return; this.当前 = null; this.发布(); },
+      // 成功即关闭用于"成功后不需要再让用户确认一次"的操作（整会话删除）：
+      // 成功直接关闭，失败仍由调用方写入错误留在面板里。
       完成(结果) {
         if (!this.当前) return;
-        if (结果 && !this.当前.closeOnSuccess) { this.当前 = { ...this.当前, busy: false, result: String(结果) }; this.发布(); return; }
+        if (结果 && !this.当前.成功即关闭) { this.当前 = { ...this.当前, 忙碌: false, 结果: String(结果) }; this.发布(); return; }
         this.当前 = null; this.发布();
       },
       修改(补丁) { if (this.当前) { this.当前 = { ...this.当前, ...补丁 }; this.发布(); } },
       清理() { this.当前 = null; this.监听.clear(); },
     };
     function 操作弹窗() {
-      const 当前 = React.useSyncExternalStore((fn) => { 弹窗.监听.add(fn); return () => 弹窗.监听.delete(fn); }, () => 弹窗.当前);
+      const 当前 = React.useSyncExternalStore((监听函数) => { 弹窗.监听.add(监听函数); return () => 弹窗.监听.delete(监听函数); }, () => 弹窗.当前);
       const 对话框 = React.useRef(null);
       const 关闭按钮 = React.useRef(null);
       const 文本域 = React.useRef(null);
       const [草稿, 设置草稿] = React.useState('');
       React.useEffect(() => {
         if (!当前) return;
-        设置草稿(当前.editor?.text || '');
+        设置草稿(当前.编辑器?.文本 || '');
         const 之前 = document.activeElement;
         return () => { if (之前 && typeof 之前.focus === 'function') 之前.focus(); };
-      }, [当前?.id]);
+      }, [当前?.序号]);
       React.useEffect(() => {
         if (!当前) return;
-        if (当前.busy) 对话框.current?.focus();
-        else if (当前.editor && !当前.result) 文本域.current?.focus();
+        if (当前.忙碌) 对话框.current?.focus();
+        else if (当前.编辑器 && !当前.结果) 文本域.current?.focus();
         else 关闭按钮.current?.focus(); // 危险操作默认聚焦取消，结果态聚焦关闭。
-      }, [当前?.id, 当前?.busy, 当前?.result]);
+      }, [当前?.序号, 当前?.忙碌, 当前?.结果]);
       if (!当前) return null;
       const 确认 = async () => {
         const 请求 = 弹窗.当前;
-        if (!请求 || 请求.busy || 请求.result) return;
-        // 第一次提交后永久锁定该弹窗的文本与 requestId，失败重试不能偷偷换载荷。
-        const 文本 = 请求.submittedText ?? 草稿.trim();
-        if (请求.editor && !文本) { 弹窗.修改({ error: '新提问不能为空' }); return; }
-        弹窗.修改({ busy: true, error: null, ...(请求.editor ? { submittedText: 文本 } : {}) });
+        if (!请求 || 请求.忙碌 || 请求.结果) return;
+        // 第一次提交后永久锁定该弹窗的文本与请求标识，失败重试不能偷偷换载荷。
+        const 文本 = 请求.已提交文本 ?? 草稿.trim();
+        if (请求.编辑器 && !文本) { 弹窗.修改({ 错误: '新提问不能为空' }); return; }
+        弹窗.修改({ 忙碌: true, 错误: null, ...(请求.编辑器 ? { 已提交文本: 文本 } : {}) });
         try {
-          const input = 请求.editor
-            ? { text: 文本, clientTimeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }
+          const 输入 = 请求.编辑器
+            ? { 文本, clientTimeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }
             : undefined;
-          const 结果 = await 请求.run(请求.requestId, input);
-          if (弹窗.当前?.id !== 请求.id) return;
+          const 结果 = await 请求.执行(请求.请求标识, 输入);
+          if (弹窗.当前?.序号 !== 请求.序号) return;
           弹窗.完成(结果);
         } catch (原因) {
-          if (弹窗.当前?.id === 请求.id) 弹窗.修改({ busy: false, error: String(原因?.message || 原因) });
+          if (弹窗.当前?.序号 === 请求.序号) 弹窗.修改({ 忙碌: false, 错误: String(原因?.message || 原因) });
         }
       };
-      const 键盘 = (event) => {
-        if (event.key === 'Escape') { event.preventDefault(); 弹窗.关闭(); }
-        if (event.key !== 'Tab') return;
+      const 键盘 = (键盘事件) => {
+        if (键盘事件.key === 'Escape') { 键盘事件.preventDefault(); 弹窗.关闭(); }
+        if (键盘事件.key !== 'Tab') return;
         const 节点 = [...(对话框.current?.querySelectorAll('button:not([disabled]), textarea, [tabindex="0"]') || [])];
-        if (节点.length === 0) { event.preventDefault(); 对话框.current?.focus(); return; }
+        if (节点.length === 0) { 键盘事件.preventDefault(); 对话框.current?.focus(); return; }
         const 第一 = 节点[0], 最后 = 节点[节点.length - 1];
-        if (event.shiftKey && document.activeElement === 第一) { event.preventDefault(); 最后.focus(); }
-        else if (!event.shiftKey && document.activeElement === 最后) { event.preventDefault(); 第一.focus(); }
+        if (键盘事件.shiftKey && document.activeElement === 第一) { 键盘事件.preventDefault(); 最后.focus(); }
+        else if (!键盘事件.shiftKey && document.activeElement === 最后) { 键盘事件.preventDefault(); 第一.focus(); }
       };
       return h('div', {
         style: { position: 'fixed', inset: 0, zIndex: 10000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '24px', background: 'color-mix(in srgb, var(--dsw-alias-label-primary) 28%, transparent)', pointerEvents: 'auto' },
-        onMouseDown: (event) => { if (event.target === event.currentTarget) 弹窗.关闭(); },
+        onMouseDown: (鼠标事件) => { if (鼠标事件.target === 鼠标事件.currentTarget) 弹窗.关闭(); },
       }, h('div', {
         ref: 对话框, role: 'dialog', 'aria-modal': true, 'aria-labelledby': 'session-editor-dialog-title', onKeyDown: 键盘, tabIndex: -1,
-        style: { width: 当前.editor ? 'min(560px, 100%)' : 'min(440px, 100%)', maxHeight: 'calc(100vh - 48px)', overflow: 'auto', padding: '20px', border: '1px solid var(--dsw-alias-border-l2)', borderRadius: 'var(--dsw-radius-md, 10px)', background: 'var(--dsw-alias-bg-overlay)', boxShadow: 'var(--dsw-elevation-panel)', color: 'var(--dsw-alias-label-primary)' },
+        style: { width: 当前.编辑器 ? 'min(560px, 100%)' : 'min(440px, 100%)', maxHeight: 'calc(100vh - 48px)', overflow: 'auto', padding: '20px', border: '1px solid var(--dsw-alias-border-l2)', borderRadius: 'var(--dsw-radius-md, 10px)', background: 'var(--dsw-alias-bg-overlay)', boxShadow: 'var(--dsw-elevation-panel)', color: 'var(--dsw-alias-label-primary)' },
       },
-        h('h2', { id: 'session-editor-dialog-title', style: { margin: '0 0 10px', fontSize: '17px' } }, 当前.result ? (当前.resultTitle || '操作已受理') : 当前.title),
-        当前.result
-          ? h('div', { style: { color: 'var(--dsw-alias-label-secondary)', lineHeight: 1.6, whiteSpace: 'pre-wrap' } }, 当前.result)
-          : 当前.editor
+        h('h2', { id: 'session-editor-dialog-title', style: { margin: '0 0 10px', fontSize: '17px' } }, 当前.结果 ? (当前.结果标题 || '操作已受理') : 当前.标题),
+        当前.结果
+          ? h('div', { style: { color: 'var(--dsw-alias-label-secondary)', lineHeight: 1.6, whiteSpace: 'pre-wrap' } }, 当前.结果)
+          : 当前.编辑器
             ? h('div', null,
               h('div', { style: { marginBottom: '8px', color: 'var(--dsw-alias-label-secondary)', lineHeight: 1.6 } },
                 '改写这一轮的提问，保存后立即用新内容重新提问。'),
               h('textarea', {
                 ref: 文本域, value: 草稿, rows: 6, style: 文本域样式,
-                readOnly: 当前.busy || 当前.submittedText !== undefined,
+                readOnly: 当前.忙碌 || 当前.已提交文本 !== undefined,
                 'aria-label': '这一轮的新提问',
-                onChange: (event) => 设置草稿(event.target.value),
-                onKeyDown: (event) => {
-                  if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); void 确认(); }
+                onChange: (输入事件) => 设置草稿(输入事件.target.value),
+                onKeyDown: (键事件) => {
+                  if (键事件.key === 'Enter' && (键事件.ctrlKey || 键事件.metaKey)) { 键事件.preventDefault(); void 确认(); }
                 },
               }),
             )
-            : h('div', { style: { color: 'var(--dsw-alias-label-secondary)', lineHeight: 1.6, whiteSpace: 'pre-wrap' } }, 当前.body),
-        当前.busy ? h('div', { role: 'status', style: { marginTop: '12px', color: 'var(--dsw-alias-label-secondary)' } }, '正在处理…') : null,
-        当前.error ? h('div', { role: 'alert', style: { ...错误样式, marginTop: '12px' } }, 当前.error) : null,
+            : h('div', { style: { color: 'var(--dsw-alias-label-secondary)', lineHeight: 1.6, whiteSpace: 'pre-wrap' } }, 当前.正文),
+        当前.忙碌 ? h('div', { role: 'status', style: { marginTop: '12px', color: 'var(--dsw-alias-label-secondary)' } }, '正在处理…') : null,
+        当前.错误 ? h('div', { role: 'alert', style: { ...错误样式, marginTop: '12px' } }, 当前.错误) : null,
         h('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '18px' } },
-          h('button', { ref: 关闭按钮, type: 'button', style: 次要按钮样式, disabled: 当前.busy, onClick: () => 弹窗.关闭() }, 当前.result ? '关闭' : '取消'),
-          当前.result ? null : h('button', {
-            type: 'button', style: 当前.danger ? 危险按钮样式 : 主要按钮样式, disabled: 当前.busy, onClick: 确认,
-          }, 当前.editor && 当前.submittedText !== undefined ? '重试重新提问' : 当前.confirmLabel),
+          h('button', { ref: 关闭按钮, type: 'button', style: 次要按钮样式, disabled: 当前.忙碌, onClick: () => 弹窗.关闭() }, 当前.结果 ? '关闭' : '取消'),
+          当前.结果 ? null : h('button', {
+            type: 'button', style: 当前.危险 ? 危险按钮样式 : 主要按钮样式, disabled: 当前.忙碌, onClick: 确认,
+          }, 当前.编辑器 && 当前.已提交文本 !== undefined ? '重试重新提问' : 当前.确认文案),
         ),
       ));
     }
 
     function 菜单图标(属性) {
-      const key = 属性?.icon?.key;
+      const 键 = 属性?.icon?.key;
       return h('span', {
         style: { display: 'inline-flex', alignItems: 'center', width: '16px', height: '16px' },
-        dangerouslySetInnerHTML: { __html: key === 'session-editor.移动' ? 图标.菜单移动 : 图标.菜单删除 },
+        dangerouslySetInnerHTML: { __html: 键 === 'session-editor.移动' ? 图标.菜单移动 : 图标.菜单删除 },
       });
     }
     const 工作区标识 = (项) => 项?.workspaceId || 项?.id;
-    function 工作区快照(ctx) {
-      try { return ctx.workspaces.list.getSnapshot().items || []; } catch { return []; }
+    function 工作区快照(宿主) {
+      try { return 宿主.workspaces.list.getSnapshot().items || []; } catch { return []; }
     }
-    function 全部归属(工作区, sessionId) {
-      return new Set(工作区.filter((项) => (项.sessionIds || []).includes(sessionId)).map(工作区标识));
+    function 全部归属(工作区, 会话标识) {
+      return new Set(工作区.filter((项) => (项.sessionIds || []).includes(会话标识)).map(工作区标识));
     }
 
     // Remote namespace 是独立 Cordis Service。父插件先挂载，子插件再显式
     // inject remote.sessionEditor；同一层既挂载又 inject 会形成启动循环。
-    function 注册界面(ctx) {
+    function 注册界面(宿主) {
         const 隐藏管理器 = 创建隐藏管理器();
-        隐藏管理器.注册(ctx);
-        ctx.effect(() => () => { 隐藏管理器.清理(); 弹窗.清理(); });
+        隐藏管理器.注册(宿主);
+        宿主.effect(() => () => { 隐藏管理器.清理(); 弹窗.清理(); });
 
-        ctx.slots.inject('conversation.chat.user-actions', () => ctx.slots.register({
+        宿主.slots.inject('conversation.chat.user-actions', () => 宿主.slots.register({
           name: 'conversation.chat.user-actions', id: 'session-editor.round-actions', order: 10,
-        }, (属性) => 回合操作(属性, ctx, 隐藏管理器)));
-        ctx.slots.inject('shell.overlay', () => ctx.slots.register({
+        }, (属性) => 回合操作(属性, 宿主, 隐藏管理器)));
+        宿主.slots.inject('shell.overlay', () => 宿主.slots.register({
           name: 'shell.overlay', id: 'session-editor.operation-dialog', order: 3,
         }, 操作弹窗));
-        ctx.slots.inject('contextMenu.icon', () => {
-          ctx.slots.register({ name: 'contextMenu.icon', key: 'session-editor.删除' }, 菜单图标);
-          ctx.slots.register({ name: 'contextMenu.icon', key: 'session-editor.移动' }, 菜单图标);
+        宿主.slots.inject('contextMenu.icon', () => {
+          宿主.slots.register({ name: 'contextMenu.icon', key: 'session-editor.删除' }, 菜单图标);
+          宿主.slots.register({ name: 'contextMenu.icon', key: 'session-editor.移动' }, 菜单图标);
         });
 
-        ctx.effect(() => ctx.contextMenus.register({
+        宿主.effect(() => 宿主.contextMenus.register({
           id: 'session-editor.session-actions', target: 'session', order: 700,
-          observe: () => [ctx.workspaces.list],
+          observe: () => [宿主.workspaces.list],
           resolve: (目标) => {
-            const sessionId = 目标?.sessionId || 目标?.id;
-            if (typeof sessionId !== 'string') return [];
-            const 工作区 = 工作区快照(ctx);
-            const 当前IDs = 全部归属(工作区, sessionId);
-            const 其它 = 工作区.filter((项) => 工作区标识(项) && !当前IDs.has(工作区标识(项)));
-            const 标题 = 目标?.title || 目标?.displayTitle || 目标?.name || sessionId;
+            const 会话标识 = 目标?.sessionId || 目标?.id;
+            if (typeof 会话标识 !== 'string') return [];
+            const 工作区 = 工作区快照(宿主);
+            const 当前标识集 = 全部归属(工作区, 会话标识);
+            const 其它 = 工作区.filter((项) => 工作区标识(项) && !当前标识集.has(工作区标识(项)));
+            const 标题 = 目标?.title || 目标?.displayTitle || 目标?.name || 会话标识;
             const 动作 = [{
               id: 'delete-session', label: '删除会话', icon: { key: 'session-editor.删除' }, danger: true,
               separatorBefore: true, afterContent: true,
               run: () => 弹窗.打开({
-                title: '删除会话', body: '删除会话「' + 标题 + '」？\n\n该操作不可恢复。运行中的工作会停止，界面登记会立即移除；写句柄释放后再物理删除日志。',
-                confirmLabel: '永久删除', danger: true, closeOnSuccess: true,
-                run: async (requestId) => {
-                  const 值 = await 调用宿主(ctx, { op: 'delete-session', requestId, sessionId });
+                标题: '删除会话', 正文: '删除会话「' + 标题 + '」？\n\n该操作不可恢复。运行中的工作会停止，界面登记会立即移除；写句柄释放后再物理删除日志。',
+                确认文案: '永久删除', 危险: true, 成功即关闭: true,
+                执行: async (请求标识) => {
+                  const 值 = await 调用宿主(宿主, { op: 'delete-session', requestId: 请求标识, sessionId: 会话标识 });
                   return 值.message || '会话已删除。';
                 },
               }),
@@ -509,15 +524,15 @@ window.__ModuleLoader__.load({
               children: 其它.length > 0 ? 其它.map((项) => ({
                 id: 'move-to-' + 工作区标识(项), label: 项.title || 项.path || 工作区标识(项),
                 run: () => 弹窗.打开({
-                  title: '移动会话', body: '把会话「' + 标题 + '」移动到工作区「' + (项.title || 项.path || 工作区标识(项)) + '」？',
-                  confirmLabel: '移动',
-                  run: async (requestId) => {
-                    const 最新 = 工作区快照(ctx);
+                  标题: '移动会话', 正文: '把会话「' + 标题 + '」移动到工作区「' + (项.title || 项.path || 工作区标识(项)) + '」？',
+                  确认文案: '移动',
+                  执行: async (请求标识) => {
+                    const 最新 = 工作区快照(宿主);
                     const 目标工作区 = 最新.find((候选) => 工作区标识(候选) === 工作区标识(项));
                     if (!目标工作区) throw new Error('目标工作区已不存在');
-                    if (全部归属(最新, sessionId).has(工作区标识(项))) return '会话已经在目标工作区。';
-                    const 值 = await 调用宿主(ctx, {
-                      op: 'move-session', requestId, sessionId, workspaceId: 工作区标识(项),
+                    if (全部归属(最新, 会话标识).has(工作区标识(项))) return '会话已经在目标工作区。';
+                    const 值 = await 调用宿主(宿主, {
+                      op: 'move-session', requestId: 请求标识, sessionId: 会话标识, workspaceId: 工作区标识(项),
                     });
                     return 值.message || '会话已移动。';
                   },
@@ -531,9 +546,9 @@ window.__ModuleLoader__.load({
 
     return {
       inject: ['remote'],
-      async apply(ctx) {
-        await ctx.remote.$mount(远程贡献);
-        await ctx.plugin({
+      async apply(宿主) {
+        await 宿主.remote.$mount(远程贡献);
+        await 宿主.plugin({
           name: 'dsh-session-editor.ui',
           inject: ['slots', 'sessions', 'remote.sessionEditor', 'contextMenus', 'workspaces', 'uiConversation'],
           apply: 注册界面,

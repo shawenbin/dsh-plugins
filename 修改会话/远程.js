@@ -69,8 +69,8 @@ function 校验结果(值) {
   return 值
 }
 
-function 编解码(typeSymbol, jsonSchema, parse) {
-  return { mode: 'strict', typeSymbol, jsonSchema, create: () => ({ parse }) }
+function 编解码(类型符号, JSON模式, 解析) {
+  return { mode: 'strict', typeSymbol: 类型符号, jsonSchema: JSON模式, create: () => ({ parse: 解析 }) }
 }
 
 export const 请求编解码 = 编解码('dsh-session-editor#ExecuteRequest', 请求JSONSchema, 校验请求)

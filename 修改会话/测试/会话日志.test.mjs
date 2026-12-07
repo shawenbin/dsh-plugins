@@ -8,48 +8,48 @@ import {
   应用重写计划,
 } from '../会话日志.js'
 
-function 事件(seq, type, data = {}, 额外 = {}) {
-  return { seq, time: 1000 + seq, type, data, ...额外 }
+function 事件(序号, 类型, 数据 = {}, 额外 = {}) {
+  return { seq: 序号, time: 1000 + 序号, type: 类型, data: 数据, ...额外 }
 }
 
-function 用户(seq, id, text, 额外 = {}) {
-  return 事件(seq, 'user/message', {
-    id,
+function 用户(序号, 标识, 文本, 额外 = {}) {
+  return 事件(序号, 'user/message', {
+    id: 标识,
     role: 'user',
-    content: [{ type: 'text', text }],
+    content: [{ type: 'text', text: 文本 }],
     source: { kind: 'user' },
   }, { surfaceOp: 'append', ...额外 })
 }
 
-function 助手(seq, id, text = '回答') {
-  return 事件(seq, 'assistant/message', {
+function 助手(序号, 标识, 文本 = '回答') {
+  return 事件(序号, 'assistant/message', {
     turn: 1,
     step: 1,
     message: {
-      id,
+      id: 标识,
       role: 'assistant',
-      content: [{ type: 'text', text }],
+      content: [{ type: 'text', text: 文本 }],
       source: { kind: 'model', provider: 'test', model: 'test' },
     },
     stream: [],
   }, { surfaceOp: 'append' })
 }
 
-function 日志(events) {
+function 日志(事件列表) {
   return {
     header: { version: 4, id: 'session-test', createdAt: 0, isSeeded: false },
     inheritedEventCount: 0,
-    events,
+    events: 事件列表,
   }
 }
 
-function 删除证据(log, startSeq, endSeq, turn, replacementSeq, extra = {}) {
-  const 区间 = log.events.slice(startSeq, endSeq + 1)
+function 删除证据(记录, 起始序号, 结束序号, 轮次, 替换序号, 额外 = {}) {
+  const 区间 = 记录.events.slice(起始序号, 结束序号 + 1)
   return {
-    startSeq,
-    endSeq,
-    turn,
-    replacementSeq,
+    startSeq: 起始序号,
+    endSeq: 结束序号,
+    turn: 轮次,
+    replacementSeq: 替换序号,
     targetEventSeqs: 区间.map((事件) => 事件.seq),
     targetMessageIds: 区间.flatMap((事件) => {
       if (事件.type === 'user/message') return [事件.data.id]
@@ -57,7 +57,7 @@ function 删除证据(log, startSeq, endSeq, turn, replacementSeq, extra = {}) {
       return []
     }),
     targetTimes: 区间.map((事件) => 事件.time),
-    ...extra,
+    ...额外,
   }
 }
 
@@ -91,8 +91,8 @@ function 基本日志() {
 }
 
 test('解析目标轮次返回完整区间、工具事件证据和 promptMessageId', () => {
-  const log = 基本日志()
-  const 目标 = 解析目标轮次(log.events, { messageId: 'assistant-1' })
+  const 记录 = 基本日志()
+  const 目标 = 解析目标轮次(记录.events, { messageId: 'assistant-1' })
   assert.equal(目标.轮次, 1)
   assert.equal(目标.startSeq, 0)
   assert.equal(目标.endSeq, 7)
@@ -100,33 +100,33 @@ test('解析目标轮次返回完整区间、工具事件证据和 promptMessage
   assert.equal(目标.promptMessageId, 'user-1')
   assert.deepEqual(目标.消息ID, ['user-1', 'assistant-1'])
   assert.deepEqual(目标.事件时间, [1000, 1001, 1002, 1003, 1004, 1005, 1006, 1007])
-  assert.equal(解析目标轮次(log.events, { seq: 1 }).promptMessageId, 'user-1')
-  assert.equal(解析目标轮次(log.events, { turn: 1 }).promptMessageId, 'user-1')
-  const 用户按钮目标 = 解析目标轮次(log.events, { messageId: 'user-1' })
+  assert.equal(解析目标轮次(记录.events, { seq: 1 }).promptMessageId, 'user-1')
+  assert.equal(解析目标轮次(记录.events, { turn: 1 }).promptMessageId, 'user-1')
+  const 用户按钮目标 = 解析目标轮次(记录.events, { messageId: 'user-1' })
   assert.equal(用户按钮目标.startSeq, 0)
   assert.equal(用户按钮目标.endSeq, 7)
   assert.equal(用户按钮目标.promptText, '旧问题')
 })
 
 test('整轮删除包含工具与指定命令事件，并重排后续 turn', () => {
-  const log = 基本日志()
-  const task = 删除证据(log, 0, 7, 1, 8, { commandIds: ['command-1'] })
-  const plan = 计划重写(log, [task])
-  assert.equal(plan.completed, false)
-  assert.equal(plan.blocked, false)
-  assert.deepEqual(plan.deleteSeqs, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
+  const 记录 = 基本日志()
+  const 任务 = 删除证据(记录, 0, 7, 1, 8, { commandIds: ['command-1'] })
+  const 计划 = 计划重写(记录, [任务])
+  assert.equal(计划.completed, false)
+  assert.equal(计划.blocked, false)
+  assert.deepEqual(计划.deleteSeqs, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
 
-  const result = 应用重写计划(log, plan)
-  assert.deepEqual(result.events.map((事件) => 事件.seq), [0, 1, 2])
-  assert.deepEqual(result.events.map((事件) => 事件.type), ['turn/start', 'user/message', 'turn/end'])
-  assert.ok(result.events.every((事件) => !['tool/call', 'tool/result', 'command/run', 'command/done'].includes(事件.type)))
-  assert.equal(result.events[0].data.turn, 1)
-  assert.equal(result.events[2].data.turn, 1)
-  assert.equal(log.events.length, 14, '纯函数不得修改原日志')
+  const 结果 = 应用重写计划(记录, 计划)
+  assert.deepEqual(结果.events.map((事件) => 事件.seq), [0, 1, 2])
+  assert.deepEqual(结果.events.map((事件) => 事件.type), ['turn/start', 'user/message', 'turn/end'])
+  assert.ok(结果.events.every((事件) => !['tool/call', 'tool/result', 'command/run', 'command/done'].includes(事件.type)))
+  assert.equal(结果.events[0].data.turn, 1)
+  assert.equal(结果.events[2].data.turn, 1)
+  assert.equal(记录.events.length, 14, '纯函数不得修改原日志')
 })
 
 test('title.messageSeqs 与 developer/message.headerSeq 正确重映射', () => {
-  const log = 日志([
+  const 记录 = 日志([
     事件(0, 'turn/start', { turn: 1 }),
     用户(1, 'user-1', '旧问题'),
     事件(2, 'turn/end', { turn: 1, reason: { kind: 'completed' } }),
@@ -149,17 +149,17 @@ test('title.messageSeqs 与 developer/message.headerSeq 正确重映射', () => 
     }),
     事件(9, 'turn/end', { turn: 2, reason: { kind: 'completed' } }),
   ])
-  const result = 应用重写计划(log, 计划重写(log, [删除证据(log, 0, 2, 1, 3)]))
-  const developer = result.events.find((事件) => 事件.type === 'developer/message')
-  const title = result.events.find((事件) => 事件.type === 'session/title')
-  assert.equal(developer.data.headerSeq, 1)
-  assert.deepEqual(title.data.messageSeqs, [2])
-  assert.equal(developer.data.turn, 1)
-  assert.ok(Object.values(developer.data).every((值) => 值 !== undefined))
+  const 结果 = 应用重写计划(记录, 计划重写(记录, [删除证据(记录, 0, 2, 1, 3)]))
+  const 开发者事件 = 结果.events.find((事件) => 事件.type === 'developer/message')
+  const 标题事件 = 结果.events.find((事件) => 事件.type === 'session/title')
+  assert.equal(开发者事件.data.headerSeq, 1)
+  assert.deepEqual(标题事件.data.messageSeqs, [2])
+  assert.equal(开发者事件.data.turn, 1)
+  assert.ok(Object.values(开发者事件.data).every((值) => 值 !== undefined))
 })
 
 test('UUID 只出现在用户正文时不会误删该消息', () => {
-  const log = 日志([
+  const 记录 = 日志([
     事件(0, 'turn/start', { turn: 1 }),
     用户(1, 'user-1', '旧问题'),
     助手(2, 'assistant-1'),
@@ -171,28 +171,28 @@ test('UUID 只出现在用户正文时不会误删该消息', () => {
     用户(6, 'user-2', '正文只是提到 user-1 和 assistant-1，不是引用结构'),
     事件(7, 'turn/end', { turn: 2, reason: { kind: 'completed' } }),
   ])
-  const result = 应用重写计划(log, 计划重写(log, [删除证据(log, 0, 3, 1, 4)]))
-  const retained = result.events.find((事件) => 事件.type === 'user/message')
-  assert.equal(retained.data.id, 'user-2')
-  assert.match(retained.data.content[0].text, /user-1/)
+  const 结果 = 应用重写计划(记录, 计划重写(记录, [删除证据(记录, 0, 3, 1, 4)]))
+  const 保留消息 = 结果.events.find((事件) => 事件.type === 'user/message')
+  assert.equal(保留消息.data.id, 'user-2')
+  assert.match(保留消息.data.content[0].text, /user-1/)
 })
 
 test('重写后重试以 replacement 缺失判定完成，绝不误删重编号后的下一轮', () => {
-  const log = 基本日志()
-  const task = 删除证据(log, 0, 7, 1, 8, { commandIds: ['command-1'] })
-  const rewritten = 应用重写计划(log, 计划重写(log, [task]))
-  const retryPlan = 计划重写(rewritten, [task])
-  assert.equal(retryPlan.completed, true)
-  assert.equal(retryPlan.tasks[0].completed, true)
-  assert.deepEqual(retryPlan.deleteSeqs, [])
-  const retried = 应用重写计划(rewritten, retryPlan)
-  assert.deepEqual(retried.events, rewritten.events)
-  assert.equal(retried.events[0].data.turn, 1)
-  assert.equal(retried.events[1].data.id, 'user-2')
+  const 记录 = 基本日志()
+  const 任务 = 删除证据(记录, 0, 7, 1, 8, { commandIds: ['command-1'] })
+  const 重写后 = 应用重写计划(记录, 计划重写(记录, [任务]))
+  const 重试计划 = 计划重写(重写后, [任务])
+  assert.equal(重试计划.completed, true)
+  assert.equal(重试计划.tasks[0].completed, true)
+  assert.deepEqual(重试计划.deleteSeqs, [])
+  const 重试后 = 应用重写计划(重写后, 重试计划)
+  assert.deepEqual(重试后.events, 重写后.events)
+  assert.equal(重试后.events[0].data.turn, 1)
+  assert.equal(重试后.events[1].data.id, 'user-2')
 })
 
 test('任何映射缺失都 fail-closed，不写 undefined', () => {
-  const log = 日志([
+  const 记录 = 日志([
     事件(0, 'turn/start', { turn: 1 }),
     用户(1, 'user-1', '旧问题'),
     事件(2, 'turn/end', { turn: 1, reason: { kind: 'completed' } }),
@@ -206,12 +206,12 @@ test('任何映射缺失都 fail-closed，不写 undefined', () => {
     }),
     事件(7, 'turn/end', { turn: 2, reason: { kind: 'completed' } }),
   ])
-  const plan = 计划重写(log, [删除证据(log, 0, 2, 1, 3)])
-  assert.throws(() => 应用重写计划(log, plan), /无法重映射.*999.*映射缺失/)
+  const 计划 = 计划重写(记录, [删除证据(记录, 0, 2, 1, 3)])
+  assert.throws(() => 应用重写计划(记录, 计划), /无法重映射.*999.*映射缺失/)
 })
 
 test('存活 ignorable/第三方事件 fail-closed', () => {
-  const log = 日志([
+  const 记录 = 日志([
     事件(0, 'turn/start', { turn: 1 }),
     用户(1, 'user-1', '旧问题'),
     事件(2, 'turn/end', { turn: 1, reason: { kind: 'completed' } }),
@@ -223,11 +223,11 @@ test('存活 ignorable/第三方事件 fail-closed', () => {
     事件(6, 'plugin:third-party/record', { value: 1 }, { ignorable: true }),
     事件(7, 'turn/end', { turn: 2, reason: { kind: 'completed' } }),
   ])
-  assert.throws(() => 计划重写(log, [删除证据(log, 0, 2, 1, 3)]), /未证明可迁移/)
+  assert.throws(() => 计划重写(记录, [删除证据(记录, 0, 2, 1, 3)]), /未证明可迁移/)
 })
 
 test('agent/inbox/spliced 只按 inserted 消息数组收敛引用', () => {
-  const log = 日志([
+  const 记录 = 日志([
     事件(0, 'turn/start', { turn: 1 }),
     用户(1, 'user-1', '旧问题'),
     事件(2, 'turn/end', { turn: 1, reason: { kind: 'completed' } }),
@@ -244,25 +244,25 @@ test('agent/inbox/spliced 只按 inserted 消息数组收敛引用', () => {
       target: 'next-turn', start: 0, inserted: [{ id: 'user-2', role: 'user', content: [] }],
     }),
   ])
-  const result = 应用重写计划(log, 计划重写(log, [删除证据(log, 0, 2, 1, 3)]))
-  const inbox = result.events.filter((事件) => 事件.type === 'agent/inbox/spliced')
-  assert.equal(inbox.length, 1)
-  assert.equal(inbox[0].data.inserted[0].id, 'user-2')
+  const 结果 = 应用重写计划(记录, 计划重写(记录, [删除证据(记录, 0, 2, 1, 3)]))
+  const 收件事件 = 结果.events.filter((事件) => 事件.type === 'agent/inbox/spliced')
+  assert.equal(收件事件.length, 1)
+  assert.equal(收件事件[0].data.inserted[0].id, 'user-2')
 })
 
 test('原始目标指纹不匹配时 blocked，应用计划拒绝部分重写', () => {
-  const log = 基本日志()
-  const task = 删除证据(log, 0, 7, 1, 8, { targetMessageIds: ['not-the-original-user'] })
-  const plan = 计划重写(log, [task])
-  assert.equal(plan.blocked, true)
-  assert.equal(plan.tasks[0].reason, 'target-messages-mismatch')
-  assert.throws(() => 应用重写计划(log, plan), /blocked/)
-  assert.equal(log.events.length, 14)
+  const 记录 = 基本日志()
+  const 任务 = 删除证据(记录, 0, 7, 1, 8, { targetMessageIds: ['not-the-original-user'] })
+  const 计划 = 计划重写(记录, [任务])
+  assert.equal(计划.blocked, true)
+  assert.equal(计划.tasks[0].reason, 'target-messages-mismatch')
+  assert.throws(() => 应用重写计划(记录, 计划), /blocked/)
+  assert.equal(记录.events.length, 14)
 })
 
 test('用户停止轮次清除中断、停止与注入上下文，保留下一轮提前插入', () => {
-  const events = [
-    ...Array.from({ length: 21 }, (_, seq) => 事件(seq, 'session/end-seed', {})),
+  const 事件列表 = [
+    ...Array.from({ length: 21 }, (忽略, 序号) => 事件(序号, 'session/end-seed', {})),
     事件(21, 'agent/inbox/spliced', { target: 'next-turn', start: 0, inserted: [{ id: 'user-1741', role: 'user', content: [] }] }),
     事件(22, 'turn/start', { turn: 1 }),
     事件(23, 'agent/inbox/spliced', { target: 'next-turn', start: 0, removedCount: 1, inserted: [] }),
@@ -279,7 +279,7 @@ test('用户停止轮次清除中断、停止与注入上下文，保留下一�
     事件(32, 'session/end-seed', {}),
     事件(33, 'command/run', { commandId: 'command-1', name: 'context' }),
     事件(34, 'command/done', { commandId: 'command-1', kind: 'success' }),
-    ...Array.from({ length: 10 }, (_, index) => 事件(35 + index, 'session/end-seed', {})),
+    ...Array.from({ length: 10 }, (忽略, 下标) => 事件(35 + 下标, 'session/end-seed', {})),
     事件(45, 'agent/inbox/spliced', { target: 'next-turn', start: 0, inserted: [{ id: 'user-2396', role: 'user', content: [] }] }),
     事件(46, 'turn/start', { turn: 2 }),
     事件(47, 'agent/inbox/spliced', { target: 'next-turn', start: 0, removedCount: 1, inserted: [] }),
@@ -287,37 +287,37 @@ test('用户停止轮次清除中断、停止与注入上下文，保留下一�
     用户(49, 'user-2396', '下一轮真正的问题'),
     事件(50, 'user/message', { id: 'context-2', role: 'user', source: { kind: 'runtime-context' }, content: [{ type: 'text', text: '下一轮上下文' }] }, { surfaceOp: 'append' }),
   ]
-  const log = 日志(events)
-  const target = 解析目标轮次(events, { messageId: 'user-1741' })
-  assert.equal(target.startSeq, 22)
-  assert.equal(target.endSeq, 30)
-  const task = {
-    startSeq: target.startSeq, endSeq: target.endSeq, turn: 1, replacementSeq: 31,
-    targetEventSeqs: events.filter((event) => event.seq >= 22 && event.seq <= 30).map((event) => event.seq),
-    targetMessageIds: target.消息ID, targetTimes: target.事件时间,
+  const 记录 = 日志(事件列表)
+  const 目标 = 解析目标轮次(事件列表, { messageId: 'user-1741' })
+  assert.equal(目标.startSeq, 22)
+  assert.equal(目标.endSeq, 30)
+  const 任务 = {
+    startSeq: 目标.startSeq, endSeq: 目标.endSeq, turn: 1, replacementSeq: 31,
+    targetEventSeqs: 事件列表.filter((事件) => 事件.seq >= 22 && 事件.seq <= 30).map((事件) => 事件.seq),
+    targetMessageIds: 目标.消息ID, targetTimes: 目标.事件时间,
   }
-  const plan = 计划重写(log, [task])
-  assert.ok(plan.deleteSeqs.includes(21), '轮前 inbox 插入应按消息证据收敛')
-  const result = 应用重写计划(log, plan)
-  assert.equal(result.events.some((event) => event.type === 'assistant/attempt'), false)
-  assert.equal(result.events.some((event) => event.data?.id === 'context-1'), false)
-  assert.equal(result.events.some((event) => event.type === 'turn/end' && event.data?.reason?.kind === 'aborted'), false)
-  assert.equal(result.events.some((event) => JSON.stringify(event).includes('user-1741')), false)
-  assert.ok(result.events.some((event) => event.type === 'session/end-seed'), '无归属证据的 Session 记录不吞掉')
-  assert.ok(result.events.some((event) => event.data?.id === 'user-2396'))
-  assert.ok(result.events.some((event) => event.data?.id === 'context-2'))
-  assert.equal(result.events.find((event) => event.type === 'turn/start')?.data.turn, 1)
+  const 计划 = 计划重写(记录, [任务])
+  assert.ok(计划.deleteSeqs.includes(21), '轮前 inbox 插入应按消息证据收敛')
+  const 结果 = 应用重写计划(记录, 计划)
+  assert.equal(结果.events.some((事件) => 事件.type === 'assistant/attempt'), false)
+  assert.equal(结果.events.some((事件) => 事件.data?.id === 'context-1'), false)
+  assert.equal(结果.events.some((事件) => 事件.type === 'turn/end' && 事件.data?.reason?.kind === 'aborted'), false)
+  assert.equal(结果.events.some((事件) => JSON.stringify(事件).includes('user-1741')), false)
+  assert.ok(结果.events.some((事件) => 事件.type === 'session/end-seed'), '无归属证据的 Session 记录不吞掉')
+  assert.ok(结果.events.some((事件) => 事件.data?.id === 'user-2396'))
+  assert.ok(结果.events.some((事件) => 事件.data?.id === 'context-2'))
+  assert.equal(结果.events.find((事件) => 事件.type === 'turn/start')?.data.turn, 1)
 
-  const pending = []
-  for (const event of result.events.filter((item) => item.type === 'agent/inbox/spliced')) {
-    const { start = 0, removedCount = 0, inserted = [] } = event.data
-    pending.splice(start, removedCount, ...inserted.map((message) => message.id))
+  const 待处理 = []
+  for (const 事件 of 结果.events.filter((项) => 项.type === 'agent/inbox/spliced')) {
+    const { start = 0, removedCount = 0, inserted = [] } = 事件.data
+    待处理.splice(start, removedCount, ...inserted.map((消息) => 消息.id))
   }
-  assert.deepEqual(pending, [], '插入与 claim 重放后不得复活已删提问或留下错误 pending')
+  assert.deepEqual(待处理, [], '插入与 claim 重放后不得复活已删提问或留下错误 pending')
 })
 
 test('当前原生配置、任务与标题请求事件可安全迁移并重映射', () => {
-  const log = 日志([
+  const 记录 = 日志([
     事件(0, 'permission/preset', { preset: 'standard' }),
     事件(1, 'sandbox/mode', { mode: 'danger-full-access' }),
     事件(2, 'approval/policy', { policy: 'never' }),
@@ -337,38 +337,38 @@ test('当前原生配置、任务与标题请求事件可安全迁移并重映�
     事件(14, 'workspace/changes', { turn: 2 }),
     事件(15, 'turn/end', { turn: 2, reason: { kind: 'completed' } }),
   ])
-  const result = 应用重写计划(log, 计划重写(log, [删除证据(log, 3, 5, 1, 6)]))
-  const types = result.events.map((event) => event.type)
-  for (const type of ['permission/preset', 'sandbox/mode', 'approval/policy', 'job/registered', 'job/settled', 'todo/write', 'llm/retry-started', 'workspace/changes']) {
-    assert.ok(types.includes(type), `${type} 应保留`)
+  const 结果 = 应用重写计划(记录, 计划重写(记录, [删除证据(记录, 3, 5, 1, 6)]))
+  const 类型列表 = 结果.events.map((事件) => 事件.type)
+  for (const 类型 of ['permission/preset', 'sandbox/mode', 'approval/policy', 'job/registered', 'job/settled', 'todo/write', 'llm/retry-started', 'workspace/changes']) {
+    assert.ok(类型列表.includes(类型), `${类型} 应保留`)
   }
-  const titleRequest = result.events.find((event) => event.type === 'session/title-llm-request')
-  assert.deepEqual(titleRequest.data.messageSeqs, [4])
-  assert.equal(result.events.find((event) => event.type === 'llm/retry-started').data.turn, 1)
-  assert.equal(result.events.find((event) => event.type === 'workspace/changes').data.turn, 1)
+  const 标题请求 = 结果.events.find((事件) => 事件.type === 'session/title-llm-request')
+  assert.deepEqual(标题请求.data.messageSeqs, [4])
+  assert.equal(结果.events.find((事件) => 事件.type === 'llm/retry-started').data.turn, 1)
+  assert.equal(结果.events.find((事件) => 事件.type === 'workspace/changes').data.turn, 1)
 })
 
-function 系统(seq, id, turn, step, 额外 = {}) {
-  return 事件(seq, 'system/message', {
-    turn,
-    step,
+function 系统(序号, 标识, 轮次号, 步骤, 额外 = {}) {
+  return 事件(序号, 'system/message', {
+    turn: 轮次号,
+    step: 步骤,
     message: {
-      id,
+      id: 标识,
       role: 'system',
       source: { kind: 'system-prompt' },
-      content: [{ type: 'text', text: `系统提示 ${id}` }],
+      content: [{ type: 'text', text: `系统提示 ${标识}` }],
     },
   }, { surfaceOp: 'append', ...额外 })
 }
 
-function 轮内助手(seq, id, turn, step = 1) {
-  return 事件(seq, 'assistant/message', {
-    turn,
-    step,
+function 轮内助手(序号, 标识, 轮次号, 步骤 = 1) {
+  return 事件(序号, 'assistant/message', {
+    turn: 轮次号,
+    step: 步骤,
     message: {
-      id,
+      id: 标识,
       role: 'assistant',
-      content: [{ type: 'text', text: `回答 ${id}` }],
+      content: [{ type: 'text', text: `回答 ${标识}` }],
       source: { kind: 'model', provider: 'test', model: 'test' },
     },
     stream: [],
@@ -410,41 +410,41 @@ function 带系统头的三轮日志() {
 }
 
 test('删除首轮会迁移最新受保护系统头并断开旧 replace 引用', () => {
-  const log = 带系统头的三轮日志()
-  const plan = 计划重写(log, [删除证据(log, 0, 6, 1, 22)])
-  assert.ok(plan.deleteSeqs.includes(9), '后续系统头 replace 链应随旧引用一起清理')
-  assert.ok(plan.deleteSeqs.includes(17))
-  const result = 应用重写计划(log, plan)
-  assert.equal(result.events.length, 14)
-  assert.deepEqual(result.events.map((event) => event.seq), Array.from({ length: 14 }, (_, index) => index))
-  assert.deepEqual(result.events.slice(0, 3).map((event) => event.type), ['turn/start', 'step/start', 'system/message'])
-  const head = result.events[2]
-  assert.equal(head.data.message.id, 'system-3', '应保留最新系统提示，而不是恢复过期首版')
-  assert.equal(head.data.turn, 1)
-  assert.equal(head.data.step, 1)
-  assert.equal(head.surfaceOp, 'append')
-  assert.equal(head.sourceEventSeqs, undefined)
-  assert.equal(result.events.filter((event) => event.type === 'system/message').length, 1)
-  assert.deepEqual(result.events.filter((event) => event.type === 'turn/start').map((event) => event.data.turn), [1, 2])
-  assert.equal(result.events.some((event) => event.data?.id === 'user-1'), false)
-  assert.equal(result.events.some((event) => event.data?.id === 'user-2'), true)
-  assert.equal(result.events.some((event) => event.data?.id === 'user-3'), true)
+  const 记录 = 带系统头的三轮日志()
+  const 计划 = 计划重写(记录, [删除证据(记录, 0, 6, 1, 22)])
+  assert.ok(计划.deleteSeqs.includes(9), '后续系统头 replace 链应随旧引用一起清理')
+  assert.ok(计划.deleteSeqs.includes(17))
+  const 结果 = 应用重写计划(记录, 计划)
+  assert.equal(结果.events.length, 14)
+  assert.deepEqual(结果.events.map((事件) => 事件.seq), Array.from({ length: 14 }, (忽略, 下标) => 下标))
+  assert.deepEqual(结果.events.slice(0, 3).map((事件) => 事件.type), ['turn/start', 'step/start', 'system/message'])
+  const 系统头 = 结果.events[2]
+  assert.equal(系统头.data.message.id, 'system-3', '应保留最新系统提示，而不是恢复过期首版')
+  assert.equal(系统头.data.turn, 1)
+  assert.equal(系统头.data.step, 1)
+  assert.equal(系统头.surfaceOp, 'append')
+  assert.equal(系统头.sourceEventSeqs, undefined)
+  assert.equal(结果.events.filter((事件) => 事件.type === 'system/message').length, 1)
+  assert.deepEqual(结果.events.filter((事件) => 事件.type === 'turn/start').map((事件) => 事件.data.turn), [1, 2])
+  assert.equal(结果.events.some((事件) => 事件.data?.id === 'user-1'), false)
+  assert.equal(结果.events.some((事件) => 事件.data?.id === 'user-2'), true)
+  assert.equal(结果.events.some((事件) => 事件.data?.id === 'user-3'), true)
 })
 
 test('删除全部表面后不伪造系统头，只保留无表面 Session 记录', () => {
-  const events = 带系统头的三轮日志().events.slice(0, 7)
-  events.push(用户(7, 'session-editor-only-round', '', {
+  const 事件列表 = 带系统头的三轮日志().events.slice(0, 7)
+  事件列表.push(用户(7, 'session-editor-only-round', '', {
     surfaceOp: { op: 'replace', startSeq: 3, endSeq: 4 }, sourceEventSeqs: [3, 4],
   }))
-  events.push(事件(8, 'session/end-seed', {}))
-  const log = 日志(events)
-  const result = 应用重写计划(log, 计划重写(log, [删除证据(log, 0, 6, 1, 7)]))
-  assert.deepEqual(result.events.map((event) => event.type), ['session/end-seed'])
-  assert.equal(result.events[0].seq, 0)
+  事件列表.push(事件(8, 'session/end-seed', {}))
+  const 记录 = 日志(事件列表)
+  const 结果 = 应用重写计划(记录, 计划重写(记录, [删除证据(记录, 0, 6, 1, 7)]))
+  assert.deepEqual(结果.events.map((事件) => 事件.type), ['session/end-seed'])
+  assert.equal(结果.events[0].seq, 0)
 })
 
 test('受保护系统头没有合法存活 step 时 fail-closed', () => {
-  const log = 日志([
+  const 记录 = 日志([
     事件(0, 'turn/start', { turn: 1 }),
     事件(1, 'step/start', { turn: 1, step: 1 }),
     系统(2, 'system-1', 1, 1),
@@ -458,6 +458,6 @@ test('受保护系统头没有合法存活 step 时 fail-closed', () => {
       surfaceOp: { op: 'replace', startSeq: 3, endSeq: 3 }, sourceEventSeqs: [3],
     }),
   ])
-  const plan = 计划重写(log, [删除证据(log, 0, 5, 1, 9)])
-  assert.throws(() => 应用重写计划(log, plan), /没有可接收它的 step\/start/)
+  const 计划 = 计划重写(记录, [删除证据(记录, 0, 5, 1, 9)])
+  assert.throws(() => 应用重写计划(记录, 计划), /没有可接收它的 step\/start/)
 })
