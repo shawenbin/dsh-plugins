@@ -25,12 +25,36 @@ export interface 压缩块 {
   retired?: boolean | undefined
 }
 
+/** 发给 Web 客户端的单块摘要：Dock 弹窗按它展示压缩效果，不含摘要全文。 */
+export interface 上下文块视图 {
+  blockId: string
+  tier: 层级
+  source: 'context' | 'native'
+  active: boolean
+  compressedTokens: number
+  /** 覆盖的日志节点数（shadowedSeqs.length）。 */
+  nodes: number
+  /** 被本次折叠并入的父块；非空表示该块是更高层蒸馏。 */
+  parents: string[]
+  preview: string
+}
+
 export interface 上下文视图 {
   activeBlocks: number
   totalBlocks: number
   compressedTokens: number
   lastBlockId: string | null
   lastError: string | null
+  /** 本插件执行过的压缩次数（source === 'context' 的块，含已并入高层的块）。 */
+  pluginCompressions: number
+  /** DSH 原生 compaction 次数，与插件共用块谱系但不计入插件成绩。 */
+  nativeCompressions: number
+  /** 本插件累计折叠的原文字数（token）。 */
+  pluginTokens: number
+  /** 本插件各层级分别执行过多少次压缩。 */
+  tiers: { t1: number; t2: number; t3: number }
+  /** 全部块的显示摘要，按发生顺序排列。 */
+  blocks: 上下文块视图[]
 }
 
 export interface 会话状态 {
@@ -72,6 +96,24 @@ const 视图结构 = z.object({
   compressedTokens: z.number().int().nonnegative(),
   lastBlockId: z.string().nullable(),
   lastError: z.string().nullable(),
+  pluginCompressions: z.number().int().nonnegative(),
+  nativeCompressions: z.number().int().nonnegative(),
+  pluginTokens: z.number().int().nonnegative(),
+  tiers: z.object({
+    t1: z.number().int().nonnegative(),
+    t2: z.number().int().nonnegative(),
+    t3: z.number().int().nonnegative(),
+  }),
+  blocks: z.array(z.object({
+    blockId: z.string(),
+    tier: z.union([z.literal(1), z.literal(2), z.literal(3)]),
+    source: z.union([z.literal('context'), z.literal('native')]),
+    active: z.boolean(),
+    compressedTokens: z.number().int().nonnegative(),
+    nodes: z.number().int().nonnegative(),
+    parents: z.array(z.string()),
+    preview: z.string(),
+  })),
 })
 
 const 块结构 = z.object({
@@ -119,12 +161,32 @@ function 标识摘要(摘要: readonly ContentBlock[]): { 块号: string; 层级
 }
 
 function 生成视图(状态: Omit<会话状态, 'view'>): 上下文视图 {
+  const 插件块 = 状态.blocks.filter(块 => 块.source === 'context')
   return {
     activeBlocks: 状态.blocks.filter(块 => 块.active).length,
     totalBlocks: 状态.blocks.length,
     compressedTokens: 状态.compressedTokens,
     lastBlockId: 状态.lastBlockId,
     lastError: 状态.lastError,
+    pluginCompressions: 插件块.length,
+    nativeCompressions: 状态.blocks.length - 插件块.length,
+    pluginTokens: 插件块.reduce((合计, 块) => 合计 + 块.compressedTokens, 0),
+    tiers: {
+      t1: 插件块.filter(块 => 块.tier === 1).length,
+      t2: 插件块.filter(块 => 块.tier === 2).length,
+      t3: 插件块.filter(块 => 块.tier === 3).length,
+    },
+    blocks: 状态.blocks.map(块 => ({
+      blockId: 块.blockId,
+      tier: 块.tier,
+      source: 块.source,
+      active: 块.active,
+      compressedTokens: 块.compressedTokens,
+      nodes: 块.shadowedSeqs.length,
+      parents: [...块.directBlockIds],
+      // 摘要预览只需支撑弹窗一行；标题前缀（【上下文 bNNNNN · TN】）在界面单独展示。
+      preview: 块.summaryPreview.replace(/^【上下文[^\n]*】\n?/, '').slice(0, 160),
+    })),
   }
 }
 
@@ -220,7 +282,8 @@ export function 创建会话投影(选项: { 提升阈值?: number } = {}) {
   return {
     key: 'context',
     stateSchema: 状态结构,
-    stateVersion: 2,
+    // 视图新增插件统计与块明细后旧缓存行的 view 不再匹配；升版本让缓存按日志重建。
+    stateVersion: 3,
     init: 初始状态,
     apply: (状态: 会话状态, 事件: SessionEvent) => 应用事件(状态, 事件, 提升阈值),
     wire: {

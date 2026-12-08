@@ -2,6 +2,7 @@ window.__ModuleLoader__.load({
   id: 'dsh-lightweight-context',
   factory(require) {
     const React = require('react');
+    const { createPortal } = require('react-dom');
     const h = React.createElement;
     const 命名空间 = 'settings.context';
 
@@ -26,6 +27,28 @@ window.__ModuleLoader__.load({
       composer: '上下文由模型自动管理。输入 /context 查看状态；在设置 → 上下文中调节参数。',
       attribution: '参数语义参考', upstream: 'billion-context / acp-kernel 上游配置',
       enabled: '启用', disabled: '停用', listHint: '每行一个工具名，空行会被忽略。',
+      'dock.count': '压缩{count}次',
+      'dock.countOne': '压缩{count}次',
+      'dock.countUnknown': '压缩—',
+      'dock.hint': '查看本插件在当前会话的压缩效果',
+      'dock.title': '上下文压缩',
+      'dock.times': '{count} 次',
+      'dock.effective': '当前生效折叠',
+      'dock.tiers': '分层明细',
+      'dock.tokens': '累计压缩输入',
+      'dock.activeBlocks': '活动摘要块',
+      'dock.nativeRuns': 'DSH 原生压缩',
+      'dock.lastError': '最近压缩错误（含原生）',
+      'dock.note': '折叠量按折叠时的内容估算；高层蒸馏会重复计入已有摘要，累计输入不等于净节省。',
+      'dock.blockList': '压缩块明细',
+      'dock.showingRecent': '仅显示最近 {shown} 块 / 共 {total} 块',
+      'dock.active': '活动',
+      'dock.merged': '已并入高层',
+      'dock.mergedInto': '并入 {parents}',
+      'dock.nodes': '{count} 个节点',
+      'dock.nodesOne': '{count} 个节点',
+      'dock.empty': '当前会话还没有压缩。历史增长后，插件会自动把较早内容折叠成分层摘要，原文仍可检索恢复。',
+      'dock.unavailable': '暂时无法读取压缩统计，请稍后重试；若持续存在，请检查插件是否已加载、宿主与客户端版本是否一致。',
     };
     const 英文词典 = {
       title: 'Context',
@@ -48,6 +71,28 @@ window.__ModuleLoader__.load({
       composer: 'The model manages context automatically. Use /context for status and Settings → Context for parameters.',
       attribution: 'Parameter semantics follow the', upstream: 'billion-context / acp-kernel upstream configuration',
       enabled: 'Enabled', disabled: 'Disabled', listHint: 'One tool name per line; blank lines are ignored.',
+      'dock.count': '{count} compressions',
+      'dock.countOne': '{count} compression',
+      'dock.countUnknown': 'Compression —',
+      'dock.hint': 'View this plugin’s compression effect in the current session',
+      'dock.title': 'Context compression',
+      'dock.times': '{count}',
+      'dock.effective': 'Currently folded',
+      'dock.tiers': 'Tiers',
+      'dock.tokens': 'Cumulative folded input',
+      'dock.activeBlocks': 'Active summary blocks',
+      'dock.nativeRuns': 'Native DSH compressions',
+      'dock.lastError': 'Last compression error (incl. native)',
+      'dock.note': 'Folded volume is estimated at fold time. Higher-tier distillation counts existing summaries again, so cumulative input is not net savings.',
+      'dock.blockList': 'Compression blocks',
+      'dock.showingRecent': 'Showing latest {shown} of {total} blocks',
+      'dock.active': 'active',
+      'dock.merged': 'merged upward',
+      'dock.mergedInto': 'merged into {parents}',
+      'dock.nodes': '{count} nodes',
+      'dock.nodesOne': '{count} node',
+      'dock.empty': 'No compression in this session yet. As history grows, the plugin folds older content into tiered summaries; the source stays searchable and recoverable.',
+      'dock.unavailable': 'Compression statistics are temporarily unavailable. Please retry shortly; if this persists, check that the plugin is loaded and that host and client versions match.',
     };
 
     function 数字字段(键, 中文名, 英文名, 值, 最小值, 最大值, 步长, 提示, 英文提示) {
@@ -359,6 +404,152 @@ window.__ModuleLoader__.load({
         h('path', { d: 'M3 5.5 10 2l7 3.5-7 3.5-7-3.5Zm0 4L10 13l7-3.5M3 13.5 10 17l7-3.5', stroke: 'currentColor', 'stroke-width': 1.5, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
     }
 
+    // 与 composer dock 原生统计药丸（client-ui-chat 的 StatsPills.module.css）
+    // 及其点击弹窗（stat-dialog.module.css）逐项对齐：同一套字号阶梯、padding、
+    // 前景色、CSS anchor 定位与 position-try 回退。类名加 dsh-context-dock 前缀，
+    // @position-try 用独立名字，避免与原生规则互相覆盖。
+    const 药丸样式 = `
+      .dsh-context-dock-anchor{display:inline-flex;min-width:0;font-size:calc(var(--dsh-content-font-size-secondary, 13px) - 1px);line-height:calc(20px + var(--dsh-content-font-delta-secondary, 0px))}
+      .dsh-context-dock-pill{display:inline-flex;align-items:center;gap:6px;box-sizing:border-box;max-width:100%;padding:1px 8px;border:none;border-radius:var(--dsw-radius-sm);background:transparent;color:var(--dsw-alias-label-tertiary);font:inherit;font-variant-numeric:tabular-nums;line-height:inherit;white-space:nowrap;cursor:pointer}
+      .dsh-context-dock-pill svg{width:14px;height:14px;flex:none}
+      .dsh-context-dock-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary)}
+      .dsh-context-dock-pill:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}
+      @media(hover:hover){.dsh-context-dock-pill:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary)}}
+      .dsh-context-dock-label{min-width:0;overflow:hidden;text-overflow:ellipsis}
+      .dsh-context-dock-panel{position:fixed;z-index:1100;box-sizing:border-box;width:max-content;min-width:min(300px, calc(100vw - 24px));max-width:min(440px, calc(100vw - 24px));padding:16px;border:0;border-radius:var(--dsw-radius-lg);background:var(--dsw-specific-menu);backdrop-filter:var(--dsw-menu-backdrop-filter);--dsw-elevation-stroke-color:var(--dsw-alias-border-l1);box-shadow:var(--dsw-elevation-prominent);font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary);cursor:default;max-height:calc(100dvh - 12px - max(12px, var(--dsh-frame-overlay-top, 12px)));overflow-x:hidden;overflow-y:auto;--dsh-scrollbar-thumb:var(--dsw-alias-scrollbar-bg-l2);--dsh-scrollbar-thumb-hover:var(--dsw-alias-scrollbar-hover-l2);position-area:none;top:max(12px, var(--dsh-frame-overlay-top, 12px));bottom:max(12px, calc(anchor(top) + 8px));left:max(12px, anchor(left));right:12px;position-try-fallbacks:--dsh-context-window, --dsh-context-opposite, --dsh-context-wide-opposite, --dsh-context-tall, --dsh-context-viewport;align-self:end;justify-self:start;height:fit-content;min-height:0;margin:0}
+      .dsh-context-dock-title{display:flex;justify-content:space-between;gap:16px;margin-bottom:8px;color:var(--dsw-alias-label-primary);font-weight:500}
+      .dsh-context-dock-title-rule{margin-bottom:10px;border-top:0.5px solid var(--dsw-alias-border-l2)}
+      .dsh-context-dock-title-value{font-variant-numeric:tabular-nums}
+      .dsh-context-dock-title-label{display:inline-flex;align-items:center;gap:6px;min-width:0}
+      .dsh-context-dock-title-label svg{width:14px;height:14px;flex:none}
+      .dsh-context-dock-details{display:grid;grid-template-columns:minmax(76px, auto) minmax(0, 1fr);gap:6px 16px;margin:0;color:var(--dsw-alias-label-tertiary)}
+      .dsh-context-dock-details dt,.dsh-context-dock-details dd{min-width:0;margin:0}
+      .dsh-context-dock-details dd{color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums;text-align:right}
+      .dsh-context-dock-section{margin:14px 0 6px;color:var(--dsw-alias-label-primary);font-weight:500}
+      .dsh-context-dock-blocks{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
+      .dsh-context-dock-block-head{display:flex;align-items:center;gap:6px;color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums}
+      .dsh-context-dock-block-tokens{margin-left:auto;color:var(--dsw-alias-label-tertiary)}
+      .dsh-context-dock-badge{font-size:11px;border:1px solid var(--dsw-alias-border-l2);border-radius:4px;padding:0 4px;color:var(--dsw-alias-label-tertiary)}
+      .dsh-context-dock-badge[data-active="true"]{color:var(--dsw-alias-brand-primary);border-color:var(--dsw-alias-brand-primary)}
+      .dsh-context-dock-preview{color:var(--dsw-alias-label-tertiary);overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}
+      .dsh-context-dock-empty{margin:0;color:var(--dsw-alias-label-tertiary)}
+      .dsh-context-dock-note{margin:10px 0 0;color:var(--dsw-alias-label-tertiary);font-size:11px;line-height:16px}
+      .dsh-context-dock-error{color:var(--dsw-alias-state-error-primary);overflow-wrap:anywhere;text-align:left;white-space:pre-wrap}
+      .dsh-context-dock-panel:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}
+      @position-try --dsh-context-window{position-area:none;top:max(12px, var(--dsh-frame-overlay-top, 12px));bottom:max(12px, calc(anchor(top) + 8px));left:12px;right:12px;margin:0;align-self:safe end;justify-self:safe end}
+      @position-try --dsh-context-opposite{top:max(12px, calc(anchor(bottom) + 8px));bottom:12px;align-self:start}
+      @position-try --dsh-context-wide-opposite{top:max(12px, calc(anchor(bottom) + 8px));bottom:12px;left:12px;right:12px;align-self:start;justify-self:safe end}
+      @position-try --dsh-context-tall{position-area:none;top:max(12px, var(--dsh-frame-overlay-top, 12px));bottom:12px;left:max(12px, anchor(left));right:12px;margin:0;align-self:safe start;justify-self:start}
+      @position-try --dsh-context-viewport{position-area:none;inset:max(12px, var(--dsh-frame-overlay-top, 12px)) 12px 12px;margin:0;align-self:safe start;justify-self:safe end}
+    `;
+
+    function 统计行(标签, 值) {
+      return [h('dt', { key: `${标签}-dt` }, 标签), h('dd', { key: `${标签}-dd` }, 值)];
+    }
+
+    function 节点文案(数量, 译) {
+      return 译(数量 === 1 ? 'dock.nodesOne' : 'dock.nodes', { count: 数量 });
+    }
+
+    function 块行(块, 译) {
+      const 父块 = 块.parents ?? [];
+      const 去向 = 父块.length > 0 ? 译('dock.mergedInto', { parents: 父块.join('、') }) : null;
+      return h('li', { key: 块.blockId },
+        h('div', { className: 'dsh-context-dock-block-head' },
+          h('span', null, `${块.blockId} · T${块.tier}`),
+          h('span', { className: 'dsh-context-dock-badge', 'data-active': 块.active }, 块.active ? 译('dock.active') : 译('dock.merged')),
+          h('span', { className: 'dsh-context-dock-block-tokens' }, `${块.compressedTokens.toLocaleString()} tokens`)),
+        h('div', { className: 'dsh-context-dock-preview' },
+          [节点文案(块.nodes, 译), 去向, 块.preview === '' ? null : 块.preview].filter(项 => 项 !== null && 项 !== '').join(' · ')));
+    }
+
+    // 弹窗主体统一采用插件口径：活动块数、生效折叠量与块明细都只算 source === 'context'，
+    // DSH 原生 compaction 只保留单独的信息行，避免“本插件 0 次”旁边却列着原生块。
+    function 弹窗内容(视图, 译) {
+      if (视图 === undefined || 视图 === null) return h('p', { className: 'dsh-context-dock-empty' }, 译('dock.unavailable'));
+      const 次数 = 视图.pluginCompressions ?? 0;
+      const 分层 = 视图.tiers ?? { t1: 0, t2: 0, t3: 0 };
+      const 原生次数 = 视图.nativeCompressions ?? 0;
+      const 插件块 = (视图.blocks ?? []).filter(块 => 块.source === 'context');
+      const 活动块 = 插件块.filter(块 => 块.active);
+      const 生效折叠 = 活动块.reduce((合计, 块) => 合计 + 块.compressedTokens, 0);
+      const 显示块 = 插件块.slice(-50);
+      return h(React.Fragment, null,
+        h('dl', { className: 'dsh-context-dock-details' },
+          ...统计行(译('dock.effective'), `${生效折叠.toLocaleString()} tokens`),
+          ...统计行(译('dock.activeBlocks'), `${活动块.length} / ${插件块.length}`),
+          ...(次数 > 0 ? 统计行(译('dock.tiers'), `T1 ${分层.t1} · T2 ${分层.t2} · T3 ${分层.t3}`) : []),
+          ...统计行(译('dock.tokens'), `${(视图.pluginTokens ?? 0).toLocaleString()} tokens`),
+          ...(原生次数 > 0 ? 统计行(译('dock.nativeRuns'), 译('dock.times', { count: 原生次数 })) : []),
+          ...(视图.lastError
+            ? [h('dt', { key: 'error-dt' }, 译('dock.lastError')), h('dd', { key: 'error-dd', className: 'dsh-context-dock-error' }, 视图.lastError)]
+            : [])),
+        h('p', { className: 'dsh-context-dock-note' }, 译('dock.note')),
+        次数 === 0 && 原生次数 === 0
+          ? h('p', { className: 'dsh-context-dock-empty' }, 译('dock.empty'))
+          : null,
+        插件块.length > 0 ? h('div', { className: 'dsh-context-dock-section' }, 译('dock.blockList')) : null,
+        显示块.length < 插件块.length
+          ? h('p', { className: 'dsh-context-dock-note' }, 译('dock.showingRecent', { shown: 显示块.length, total: 插件块.length }))
+          : null,
+        显示块.length > 0 ? h('ul', { className: 'dsh-context-dock-blocks' }, 显示块.map(块 => 块行(块, 译))) : null);
+    }
+
+    // 一个触发器锚定的弹窗座位：开关状态、CSS anchor 身份、外部点击与 Escape 关闭，
+    // 逻辑复刻原生 useStatDialog（外部 pointerdown 与捕获阶段 click 都关闭，
+    // 这样键盘激活相邻药丸时本弹窗先合上，dock 里始终最多一个弹窗）。
+    function 压缩药丸({ useProjection, t: 译 }) {
+      const 视图 = useProjection('context');
+      const [open, setOpen] = React.useState(false);
+      const rootRef = React.useRef(null);
+      const panelRef = React.useRef(null);
+      const anchorName = `--dsh-context-stat-${React.useId().replaceAll(':', '')}`;
+      React.useEffect(() => {
+        if (!open) return undefined;
+        const onKeyDown = (事件) => { if (事件.key === 'Escape') setOpen(false); };
+        const onOutside = (事件) => {
+          if (事件.target instanceof Node
+            && rootRef.current?.contains(事件.target) !== true
+            && panelRef.current?.contains(事件.target) !== true) setOpen(false);
+        };
+        document.addEventListener('keydown', onKeyDown);
+        document.addEventListener('pointerdown', onOutside, true);
+        document.addEventListener('click', onOutside, true);
+        return () => {
+          document.removeEventListener('keydown', onKeyDown);
+          document.removeEventListener('pointerdown', onOutside, true);
+          document.removeEventListener('click', onOutside, true);
+        };
+      }, [open]);
+      const 次数 = 视图?.pluginCompressions;
+      // 空投影本身会给出合法的零值视图；读不到投影时显示“压缩—”，不把未知伪装成 0 次。
+      const 标签 = 次数 === undefined || 次数 === null
+        ? 译('dock.countUnknown')
+        : 译(次数 === 1 ? 'dock.countOne' : 'dock.count', { count: 次数 });
+      return h('span', { ref: rootRef, className: 'dsh-context-dock-anchor', style: { anchorName } },
+        h('style', null, 药丸样式),
+        h('button', {
+          type: 'button', className: 'dsh-context-dock-pill',
+          'aria-haspopup': 'dialog', 'aria-expanded': open,
+          'aria-label': 标签, title: open ? undefined : 译('dock.hint'),
+          onClick: () => { setOpen(!open); },
+        },
+          h(上下文图标, { size: 14 }),
+          h('span', { className: 'dsh-context-dock-label' }, 标签)),
+        // docked composer 会裁剪固定定位内容，弹窗必须 portal 到 document.body。
+        open ? createPortal(h('div', {
+          ref: panelRef, className: 'dsh-context-dock-panel', role: 'dialog',
+          // 面板可聚焦，键盘用户才能滚动较长的块列表；非模态弹窗不做焦点陷阱。
+          tabIndex: 0,
+          'aria-label': 译('dock.title'), style: { positionAnchor: anchorName },
+        },
+          h('div', { className: 'dsh-context-dock-title' },
+            h('span', { className: 'dsh-context-dock-title-label' }, h(上下文图标, { size: 14 }), 译('dock.title')),
+            h('span', { className: 'dsh-context-dock-title-value' }, 标签)),
+          h('div', { className: 'dsh-context-dock-title-rule', 'aria-hidden': true }),
+          弹窗内容(视图, 译)), document.body) : null);
+    }
+
     return {
       inject: ['slots', 'locale', 'configForms'],
       apply(客户端) {
@@ -381,24 +572,8 @@ window.__ModuleLoader__.load({
           return () => { for (const 清理 of 清理函数) 清理(); };
         }), 'context: settings pages');
         客户端.slots.inject('conversation.composer.dock', () => 客户端.slots.register({
-          name: 'conversation.composer.dock', id: 'context', order: 5,
-        }, () => h('span', {
-          title: 译('composer'), 'aria-label': 译('title'),
-          // 逐项对齐 composer dock 里的原生统计药丸（如「缓存命中」UsagePill）：
-          // StatsPills.module.css 的 .anchor（inline-flex + 字号/行高阶梯）
-          // 与 .pill（gap 6px、padding 1px 8px、label-tertiary 前景色、tabular-nums）。
-          style: {
-            display: 'inline-flex', alignItems: 'center', gap: '6px', whiteSpace: 'nowrap',
-            padding: '1px 8px',
-            boxSizing: 'border-box',
-            borderRadius: 'var(--dsw-radius-sm)',
-            color: 'var(--dsw-alias-label-tertiary)',
-            fontVariantNumeric: 'tabular-nums',
-            // 跟随「设置 → 外观 → 内容字号」：当前 fontSize=20 时 secondary=18、这里算出 17px。
-            fontSize: 'calc(var(--dsh-content-font-size-secondary, 13px) - 1px)',
-            lineHeight: 'calc(20px + var(--dsh-content-font-delta-secondary, 0px))',
-          },
-        }, 译('title'))));
+          name: 'conversation.composer.dock', id: 'context', order: 5, locale: 命名空间,
+        }, 压缩药丸));
       },
     };
   },

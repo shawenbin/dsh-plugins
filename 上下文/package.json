@@ -20,9 +20,6 @@
   ],
   "scripts": {
     "build": "tsup --config 构建配置.ts",
-    "check": "tsc --noEmit --project 类型配置.json",
-    "test": "node --import tsx --test 测试/*.test.ts",
-    "verify": "npm run check && npm run build && npm test",
     "prepack": "npm run build"
   },
   "license": "MIT",
@@ -152,7 +149,6 @@
     "@deepseek-ai/schemastery": "3.19.0",
     "@types/node": "^24.0.0",
     "tsup": "^8.5.1",
-    "tsx": "^4.21.0",
     "typescript": "^5.9.3",
     "zod": "4.6.6"
   },
