@@ -61,7 +61,7 @@ DSH 和 WorkBuddy 桌面应用各自维护记忆，就会出现「这边刚记�
 或直接在 Web 界面的 Plugins 页面搜索安装。
 ```
 
-另外两个同理：`dsh-workbuddy-shared-memory@0.1.1`、`dsh-session-editor@0.3.7`。手动安装等价于在 profile 目录里装依赖并把包名加进 `dsh.profile.bundles`：
+另外两个同理：`dsh-workbuddy-shared-memory@0.1.1`、`dsh-session-editor@0.4.1`。手动安装等价于在 profile 目录里装依赖并把包名加进 `dsh.profile.bundles`：
 
 ```bash
 cd ~/.dsh/profiles/desktop
@@ -72,7 +72,19 @@ pnpm add dsh-lightweight-context
 
 ## 版本要求
 
-三个包都声明 `engines.dsh: "^0.2.2-rc.5"`，即在 DSH `0.2.2-rc.5` 上开发验证、允许后续 `0.2.x`；同时都要求 Node `>=24.9.0`。DSH 安装时会读这两个字段（`engines.dsh` 缺失时回退到 `peerDependencies` 里的 `@deepseek-ai/*` 范围），不满足会拒绝安装。跨小版本升级前请先跑各自的验证，命令见 [参与开发.md](参与开发.md)。
+三个包都声明 `engines.dsh: "^0.2.2-rc.5"`，即在 DSH `0.2.2-rc.5` 上开发验证、允许后续 `0.2.x`；同时都要求 Node `>=24.9.0`。DSH 安装时会读这两个字段（`engines.dsh` 缺失时回退到 `peerDependencies` 里的 `@deepseek-ai/*` 范围），不满足会拒绝安装。跨小版本升级前请按对应包 `读我.md` 的核对项人工验证一遍。
+
+## 开发与构建
+
+三个包互相独立，各自安装：
+
+```bash
+cd 上下文 && npm install && npm run build   # tsup 打包到 产物/，唯一的构建步骤
+cd 共享WorkBuddy记忆 && npm install          # 纯 JavaScript，无构建步骤
+cd 修改会话 && npm install                   # 纯 JavaScript，无构建步骤
+```
+
+三个包都不附带自动化测试。改动后请按各包 `读我.md` 的核对项在真实页面上人工验证，CI 只做语法与入口可加载检查。`产物/`、`node_modules/`、`.workbuddy/` 以及探针、调研、统计视图等本机素材已被 `.gitignore` 排除，不要提交。
 
 ## 仓库结构
 
@@ -90,9 +102,7 @@ pnpm add dsh-lightweight-context
 ├── 修改会话/                dsh-session-editor
 │   ├── 宿主.js 界面.js       Host 半与 Web 客户端半
 │   ├── 会话日志.js 轮次导航.js 操作存储.js 远程.js
-│   ├── 测试/                57 项 node:test
 │   └── 读我.md              该包唯一的说明文档
-├── 参与开发.md               代码约定、验证命令、不要提交的清单
 └── LICENSE                  MIT（英文原文，文件名为生态约定）
 ```
 

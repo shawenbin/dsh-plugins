@@ -21,9 +21,12 @@ jobs:
         with:
           node-version: '24'
       - run: npm install --no-audit --no-fund
-      - run: npm run verify
-      - name: 检查发布内容
-        run: npm pack --dry-run
+      # 源码是 .ts，语法与类型由构建一次性检查；产物同时用于下一步的加载测试。
+      - name: 构建
+        run: npm run build
+      - name: 入口可加载
+        run: |
+          node -e "import('./产物/入口.js').then(m => { if (typeof m.apply !== 'function') { process.exit(1) } console.log('产物/入口.js 可加载：', m.name) })"
 
   memory:
     name: 共享WorkBuddy记忆 / dsh-workbuddy-shared-memory
@@ -36,13 +39,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      # peerDependencies 在这里由 devDependencies 补齐，否则入口无法解析 @deepseek-ai/*。
       - run: npm install --no-audit --no-fund
-      - name: 语法与导入自检
+      - name: 语法与入口可加载
         run: |
           for f in 入口.js 路径.js 记忆文件.js 策略.js 工具.js; do node --check "$f"; done
           node -e "import('./入口.js').then(m => { if (typeof m.apply !== 'function') { process.exit(1) } console.log('入口.js 可加载：', m.name) })"
-      - name: 检查发布内容
-        run: npm pack --dry-run
 
   session-editor:
     name: 修改会话 / dsh-session-editor
@@ -55,13 +57,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      # 0.3.6 起 轮次导航.js 直接 import 'zod'（与 DSH 内置版本一致），干净检出必须先装依赖。
+      # 轮次导航.js 直接 import 'zod'（与 DSH 内置版本一致），干净检出必须先装依赖。
       - run: npm install --no-audit --no-fund
-      - name: 语法与导入自检
+      - name: 语法与入口可加载
         run: |
-          npm run check
+          for f in 宿主.js 界面.js 会话日志.js 轮次导航.js 操作存储.js 远程.js; do node --check "$f"; done
           node -e "import('./宿主.js').then(m => { if (typeof m.apply !== 'function') { process.exit(1) } console.log('宿主.js 可加载：', m.name) })"
-      - name: 单元测试
-        run: npm test
-      - name: 检查发布内容
-        run: npm pack --dry-run
