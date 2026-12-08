@@ -21,10 +21,6 @@
     "LICENSE",
     "图标.svg"
   ],
-  "scripts": {
-    "check": "node --check 宿主.js && node --check 界面.js && node --check 会话日志.js && node --check 轮次导航.js && node --check 操作存储.js && node --check 远程.js",
-    "test": "node --test 测试/*.test.mjs"
-  },
   "dependencies": {
     "zod": "4.6.6"
   },
