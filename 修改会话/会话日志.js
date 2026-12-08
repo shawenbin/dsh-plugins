@@ -3,7 +3,9 @@
  *
  * 删除任务使用操作时捕获的精确证据，而不是延迟执行时重新按 turn 定位：
  * { startSeq, endSeq, turn, replacementSeq?, commandIds?: string[],
- *   targetEventSeqs?, targetMessageIds?, targetTimes? }。
+ *   targetMessageIds?, targetTimes?, targetEventSeqs? }。
+ * 新 journal 只写 targetMessageIds/targetTimes；targetEventSeqs 由连续 seq 区间
+ * 保证，仅保留对 0.3.7 及更早记录的兼容校验。
  *
  * replacementSeq 是崩溃幂等键。任务只能在对应 replacement 已持久化后登记；因此之后
  * 找不到 replacementSeq 表示它已被上一轮物理重写清除，任务状态为 completed:true。
@@ -48,6 +50,13 @@ export function 取出文本(数据) {
     .filter((块) => 块?.type === 'text' && typeof 块.text === 'string')
     .map((块) => 块.text)
     .join('\n')
+}
+
+/** 标题只能锚定到原生标题服务认可的人类文本提问。 */
+function 可作为标题锚点(事件) {
+  return 事件?.type === 'user/message'
+    && 事件.data?.source?.kind === 'user'
+    && 取出文本(事件.data) !== ''
 }
 
 /** 按日志里消息的形状构造一条用户消息载荷。 */
@@ -418,6 +427,13 @@ export function 计划重写(日志, 删除任务) {
     for (let 序号 = 任务.startSeq; 序号 <= 任务.endSeq; 序号 += 1) 被删集合.add(序号)
     if (任务.replacementSeq !== undefined) 被删集合.add(任务.replacementSeq)
     被删轮次.add(任务.turn)
+    // edit-from-round 的 target 覆盖多个连续旧轮次；后续 turn 号也必须全部参与
+    // 重编号，不能只登记被点击的第一轮而把后缀的 turn 号留在原位置。
+    for (const 事件 of 事件列表) {
+      if (事件.seq >= 任务.startSeq && 事件.seq <= 任务.endSeq && typeof 事件.data?.turn === 'number') {
+        被删轮次.add(事件.data.turn)
+      }
+    }
     for (const 标识 of 任务.commandIds ?? []) {
       if (typeof 标识 !== 'string' || 标识 === '') throw new TypeError('commandIds 必须只含非空字符串')
       命令ID.add(标识)
@@ -560,7 +576,60 @@ export function 应用重写计划(日志, 计划) {
 
   const 被删集合 = new Set(计划.deleteSeqs)
   const 被删轮次 = new Set(计划.deletedTurns)
+  // 标题是展示状态，不该因为锚点所在的 replacement 被物理删除而一起消失。
+  // 直接落在目标区间内的标题仍随轮次删除；仅被引用收敛牵连、且位于目标区间外的
+  // 标题保留，并把失去的锚点改挂到同一编辑/删除之后的存活用户提问。
+  const 直接删除 = new Set()
+  for (const 任务 of 计划.tasks ?? []) {
+    if (!Number.isSafeInteger(任务.startSeq) || !Number.isSafeInteger(任务.endSeq)) continue
+    for (let 序号 = 任务.startSeq; 序号 <= 任务.endSeq; 序号 += 1) 直接删除.add(序号)
+  }
+  const 标题重挂 = new Map()
+  const 最新标题序号 = 事件列表.filter((事件) => 事件.type === 'session/title').at(-1)?.seq
+  for (const 事件 of 事件列表) {
+    // 只保留最新标题；更早的标题已被它取代，随引用收敛删除，避免 journal 里堆旧标题。
+    if (事件.type !== 'session/title' || !被删集合.has(事件.seq)
+      || 直接删除.has(事件.seq) || 事件.seq !== 最新标题序号) continue
+    被删集合.delete(事件.seq)
+    const 原挂 = Array.isArray(事件.data?.messageSeqs)
+      ? 事件.data.messageSeqs.filter((序号) => typeof 序号 === 'number')
+      : []
+    标题重挂.set(事件.seq, {
+      保留: 原挂.filter((序号) => !被删集合.has(序号)),
+      锚点最大: 原挂.length === 0 ? -1 : Math.max(...原挂),
+    })
+  }
   const 存活 = 事件列表.filter((事件) => !被删集合.has(事件.seq))
+  const 首个可挂 = 存活.find(可作为标题锚点)
+  for (const [序号, 挂] of 标题重挂) {
+    if (挂.保留.length > 0) continue
+    // 优先挂到锚点之后的提问（编辑产生的新 prompt 总在 replacement 之后）；
+    // 没有更晚的提问时退回第一个存活提问。
+    const 之后 = 存活.find((事件) => 事件.seq > 挂.锚点最大 && 可作为标题锚点(事件))
+    const 目标 = 之后 ?? 首个可挂
+    if (目标 === undefined) {
+      // 原生 V4 只允许 user 来源的标题带空 messageSeqs；provider/fallback 带空锚点
+      // 会让整份日志在下次加载时报 title messageSeqs must be empty exactly for a user title。
+      // 这里没有任何人类提问可引用，把标题降级为用户自定义标题，保留展示文本。
+      标题重挂.set(序号, { ...挂, 保留: [], 转用户标题: true })
+      continue
+    }
+    标题重挂.set(序号, { ...挂, 保留: [目标.seq], 转移目标: 目标.seq })
+  }
+  // 原生 V4 还要求 messageSeqs 必须指向标题事件之前的消息。改挂到标题之后的新提问时，
+  // 标题事件本身必须一起后移；否则会写出 seq 95 的标题引用 seq 100 的坏日志。
+  const 最终顺序 = [...存活]
+  for (const [序号, 挂] of 标题重挂) {
+    if (挂.转移目标 === undefined) continue
+    const 标题下标 = 最终顺序.findIndex((事件) => 事件.seq === 序号)
+    const 目标下标 = 最终顺序.findIndex((事件) => 事件.seq === 挂.转移目标)
+    if (标题下标 < 0 || 目标下标 < 0 || 目标下标 < 标题下标) continue
+    const 标题事件 = 最终顺序[标题下标]
+    最终顺序.splice(标题下标, 1)
+    const 新目标下标 = 最终顺序.findIndex((事件) => 事件.seq === 挂.转移目标)
+    // 目标在标题之后才会走到这里；更早的历史标题都排在目标之前，因此重挂后仍是最新标题。
+    最终顺序.splice(新目标下标 + 1, 0, 标题事件)
+  }
 
   // 原生 V4 要求：只要表面非空，第一条 system/message append 就是受保护头。
   // 引用收敛会把后续 system replace 链随首轮一起删除，因此这里显式保留最新内容，
@@ -569,9 +638,9 @@ export function 应用重写计划(日志, 计划) {
   const 需要迁移系统头 = 系统头链 !== undefined && 被删集合.has(系统头链.首事件.seq)
   let 系统头插入下标
   if (需要迁移系统头) {
-    const 首个表面 = 存活.findIndex((事件) => 表面事件类型.has(事件.type))
+    const 首个表面 = 最终顺序.findIndex((事件) => 表面事件类型.has(事件.type))
     if (首个表面 >= 0) {
-      const 步骤下标 = 存活.findIndex((事件, 下标) => 下标 < 首个表面 && 事件.type === 'step/start')
+      const 步骤下标 = 最终顺序.findIndex((事件, 下标) => 下标 < 首个表面 && 事件.type === 'step/start')
       if (步骤下标 < 0) {
         throw new Error('无法安全重写：删除受保护系统头后，首个存活表面前没有可接收它的 step/start')
       }
@@ -580,7 +649,7 @@ export function 应用重写计划(日志, 计划) {
   }
 
   const 映射 = new Map()
-  存活.forEach((事件, 下标) => {
+  最终顺序.forEach((事件, 下标) => {
     const 新下标 = 系统头插入下标 !== undefined && 下标 >= 系统头插入下标 ? 下标 + 1 : 下标
     映射.set(事件.seq, 新下标)
   })
@@ -588,7 +657,13 @@ export function 应用重写计划(日志, 计划) {
     if (被删轮次.has(轮次)) throw new Error(`存活事件仍引用已删除 turn ${轮次}`)
     return 轮次 - [...被删轮次].filter((删除) => 删除 < 轮次).length
   }
-  const 结果事件列表 = 存活.map((事件) => 重编号事件(事件, 映射, 映射轮次))
+  const 结果事件列表 = 最终顺序.map((事件) => {
+    const 重挂 = 事件.type === 'session/title' ? 标题重挂.get(事件.seq) : undefined
+    if (重挂 === undefined) return 重编号事件(事件, 映射, 映射轮次)
+    const 数据 = { ...事件.data, messageSeqs: 重挂.保留 }
+    if (重挂.转用户标题 === true) 数据.source = { kind: 'user' }
+    return 重编号事件({ ...事件, data: 数据 }, 映射, 映射轮次)
+  })
   if (系统头插入下标 !== undefined) {
     const 步骤 = 结果事件列表[系统头插入下标 - 1]
     const 新系统头 = {
@@ -599,6 +674,29 @@ export function 应用重写计划(日志, 计划) {
     }
     delete 新系统头.sourceEventSeqs
     结果事件列表.splice(系统头插入下标, 0, 新系统头)
+  }
+  // 写盘前再验一次原生 V4 的标题锚点关系：标题只能引用更早的、source.kind === 'user'
+  // 的人类提问；user 来源的标题必须恰为空锚点。失败即 fail-closed，绝不落盘坏日志。
+  for (const 标题事件 of 结果事件列表) {
+    if (标题事件.type !== 'session/title') continue
+    const 引用 = 标题事件.data?.messageSeqs
+    const 来源 = 标题事件.data?.source
+    if (!Array.isArray(引用)) throw new Error(`标题事件 ${标题事件.seq} 缺少 messageSeqs 数组`)
+    if ((引用.length === 0) !== (来源?.kind === 'user')) {
+      throw new Error(`标题事件 ${标题事件.seq} 的 messageSeqs 必须恰在 user 来源时为空`)
+    }
+    const 已见 = new Set()
+    for (const 序号 of 引用) {
+      if (typeof 序号 !== 'number' || !Number.isSafeInteger(序号) || 序号 < 0 || 序号 >= 标题事件.seq) {
+        throw new Error(`标题事件 ${标题事件.seq} 引用了不早于自身的 seq ${String(序号)}`)
+      }
+      const 来源事件 = 结果事件列表[序号]
+      if (已见.has(序号) || 来源事件?.type !== 'user/message'
+        || 来源事件.data?.source?.kind !== 'user') {
+        throw new Error(`标题事件 ${标题事件.seq} 的 messageSeqs 必须引用唯一的人类提问 seq ${序号}`)
+      }
+      已见.add(序号)
+    }
   }
   return { ...日志, events: 结果事件列表 }
 }

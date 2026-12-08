@@ -10,7 +10,7 @@
 const 请求JSONSchema = {
   type: 'object',
   properties: {
-    op: { type: 'string', enum: ['round-info', 'delete-round', 'edit-round', 'delete-session', 'move-session'] },
+    op: { type: 'string', enum: ['round-info', 'delete-round', 'edit-round', 'edit-from-round', 'delete-session', 'move-session'] },
     requestId: { type: 'string' },
     sessionId: { type: 'string' },
     messageId: { type: 'string' },

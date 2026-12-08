@@ -25,6 +25,69 @@ const 失败 = (代码, 消息, 详情) => ({
 const 错误文本 = (错误) => String(错误?.message ?? 错误)
 const 当前时间 = () => Date.now()
 
+/**
+ * 诊断文本日志（se.log）只记录需要人工排查的异常，不记录成功路径或可预期的
+ * 业务拒绝。写入按文件串行、超过 256 KiB 轮转为 se.log.1，避免同一失败在重试
+ * 链中反复膨胀；调用方负责任何去重（调度层的重试链只保留首条与最终放弃）。
+ */
+const 诊断上限 = 256 * 1024
+const 诊断状态 = new Map()
+// 这些是用户操作触发的可预期拒绝，走 result/lastError 结构化返回，不写文本日志。
+const 业务拒绝码 = new Set([
+  'turn-active', 'session-not-live', 'request-conflict', 'round-not-found',
+  'empty-prompt', 'prompt-failed', 'rewrite-pending', 'rewrite-unrecoverable',
+  'workspace-not-found', 'unknown-operation', 'disposed',
+])
+const 错误指纹 = (错误) => `${typeof 错误?.code === 'string' ? 错误.code : ''}|${String(错误?.message ?? 错误).slice(0, 200)}`
+
+function 诊断目录() {
+  return path.join(process.env.DSH_HOME ?? path.join(os.homedir(), '.dsh'), 'storages', 'session-editor')
+}
+
+function 日志上下文(值 = {}) {
+  const 项 = ['op', 'requestId', 'sessionId', 'phase', 'groupId', 'code']
+    .filter((键) => typeof 值[键] === 'string' && 值[键] !== '')
+    .map((键) => `${键}=${值[键]}`)
+  return 项.length === 0 ? '' : ` [${项.join(' ')}]`
+}
+
+async function 初始化诊断日志(宿主) {
+  const 路径 = path.join(诊断目录(), 'se.log')
+  const 状态 = { 大小: 0, 尾: Promise.resolve() }
+  诊断状态.set(路径, 状态)
+  try {
+    await fs.mkdir(诊断目录(), { recursive: true })
+    try { 状态.大小 = (await fs.stat(路径)).size } catch { 状态.大小 = 0 }
+    if (状态.大小 > 诊断上限) {
+      await fs.rm(`${路径}.1`, { force: true })
+      await fs.rename(路径, `${路径}.1`)
+      状态.大小 = 0
+    }
+  } catch {
+    // 诊断日志不可写不能阻止插件工作；后续写入继续 fail-soft。
+    宿主.logger?.warn?.('[session-editor] 无法初始化诊断日志')
+  }
+}
+
+function 记诊断(宿主, 行, 上下文 = {}) {
+  const 路径 = path.join(诊断目录(), 'se.log')
+  const 状态 = 诊断状态.get(路径) ?? { 大小: 0, 尾: Promise.resolve() }
+  诊断状态.set(路径, 状态)
+  const 文本 = `${new Date().toISOString()} ${String(行).replace(/\r?\n/gu, '\\n')}${日志上下文(上下文)}\n`
+  状态.尾 = 状态.尾.then(async () => {
+    await fs.mkdir(诊断目录(), { recursive: true })
+    const 字节 = Buffer.byteLength(文本)
+    if (状态.大小 > 0 && 状态.大小 + 字节 > 诊断上限) {
+      await fs.rm(`${路径}.1`, { force: true })
+      await fs.rename(路径, `${路径}.1`)
+      状态.大小 = 0
+    }
+    await fs.appendFile(路径, 文本, 'utf8')
+    状态.大小 += 字节
+  }).catch(() => { 宿主.logger?.warn?.('[session-editor] 无法写入诊断日志') })
+  return 状态.尾
+}
+
 function 创建串行器() {
   const 队列尾 = new Map()
   return {
@@ -59,21 +122,28 @@ async function 读取事件(宿主, 会话标识) {
   return 活动会话 === undefined ? (await 读取日志(宿主, 会话标识)).events : [...活动会话.snapshotEvents()]
 }
 
-function 目标证据(轮次, 事件列表) {
-  const 区间 = 事件列表.filter((事件) => 事件.seq >= 轮次.startSeq && 事件.seq <= 轮次.endSeq)
+function 目标证据(轮次, 事件列表, 截断后缀 = false) {
+  // 新 edit-from-round 在创建时冻结整个旧后缀；旧 edit-round 永远只表示单轮，
+  // 避免插件升级把尚未收尾的历史操作突然扩大成破坏性截断。
+  const endSeq = 截断后缀 ? 事件列表.at(-1)?.seq : 轮次.endSeq
+  if (!Number.isSafeInteger(endSeq) || endSeq < 轮次.startSeq) throw new Error('无法确定编辑后缀的日志末尾')
+  const 区间 = 事件列表.filter((事件) => 事件.seq >= 轮次.startSeq && 事件.seq <= endSeq)
   return {
     startSeq: 轮次.startSeq,
-    endSeq: 轮次.endSeq,
+    endSeq,
     turn: 轮次.轮次,
     prompt: 轮次.promptText,
     ...(typeof 轮次.promptMessageId === 'string' ? { promptMessageId: 轮次.promptMessageId } : {}),
     ...(Array.isArray(轮次.replacementSeqs) && 轮次.replacementSeqs.length > 0
       ? { replacementSeqs: [...轮次.replacementSeqs] }
       : {}),
-    ids: [...轮次.消息ID],
-    times: [...轮次.事件时间],
-    targetEventSeqs: 区间.map((事件) => 事件.seq),
-    targetMessageIds: [...轮次.消息ID],
+    // 消息指纹与时间指纹是跨重启对账凭据；同一区间的 seq 列表由连续日志保证，
+    // 不再重复存 ids/times/targetEventSeqs 三份。
+    targetMessageIds: 区间.flatMap((事件) => {
+      if (事件.type === 'user/message' && typeof 事件.data?.id === 'string') return [事件.data.id]
+      if (事件.type === 'assistant/message' && typeof 事件.data?.message?.id === 'string') return [事件.data.message.id]
+      return []
+    }),
     targetTimes: 区间.filter((事件) => typeof 事件.time === 'number').map((事件) => 事件.time),
   }
 }
@@ -83,11 +153,13 @@ function 标题结果(操作) {
   return {
     ...(操作.titleChange === undefined ? {} : { titleChange: 操作.titleChange }),
     ...(操作.titleSeq === undefined ? {} : { titleSeq: 操作.titleSeq }),
+    ...(操作.titleError === undefined ? {} : { titleError: 操作.titleError }),
   }
 }
 
 function 轮次结果(操作) {
   const 目标 = 操作.target
+  // round 只服务界面定位与编辑预填；消息/时间指纹只用于 journal 对账，不进响应。
   return {
     turn: 目标.turn,
     startSeq: 目标.startSeq,
@@ -95,8 +167,6 @@ function 轮次结果(操作) {
     ...(typeof 操作.replacementSeq === 'number' ? { replacementSeq: 操作.replacementSeq } : {}),
     prompt: 目标.prompt,
     ...(typeof 目标.promptMessageId === 'string' ? { promptMessageId: 目标.promptMessageId } : {}),
-    ids: [...目标.ids],
-    times: [...目标.times],
   }
 }
 
@@ -109,6 +179,17 @@ function 操作结果(操作, 状态文本) {
     结果.message = '原始轮次已从聊天记录隐藏；物理删除及压缩摘要清理将在会话关闭后完成。'
   }
   return 结果
+}
+
+/** 已完成操作的固化结果。删除/编辑保留轮次结果用于同 requestId 幂等重放。 */
+function 完成结果(操作) {
+  if (['delete-round', 'edit-round', 'edit-from-round'].includes(操作.kind)) return 操作结果(操作, 'done')
+  return {
+    sessionId: 操作.sessionId,
+    requestId: 操作.requestId,
+    status: 'done',
+    message: 操作.kind === 'move-session' ? '会话已移动。' : '会话已删除。',
+  }
 }
 
 async function 保存阶段(存储, 操作, 阶段, 补丁 = {}) {
@@ -137,13 +218,16 @@ function 截断标题(输入) {
  * 返回 { change, seq, error }：change 为 'none'（无需处理）、'kept'（锚点仍存活，原样保留）、
  * 'regenerated'（已追加新标题，seq 为其事件序号）或 'failed'（写入被拒，error 说明原因）。
  *
- * 标题只在引用锚点被本次遮蔽时才处理，保证用户自定义标题（messageSeqs 为空）与
+ * 标题只在引用锚点被本次操作影响时才处理，保证用户自定义标题（messageSeqs 为空）与
  * 后续轮次生成的标题都不被动。整轮改写视作"新的会话第一轮"：新标题使用原生
  * 接受的 `provider` 来源记录新提问。不能写 `fallback`（会让原生自动生成永久跳过），
  * 也不能发明 `session-editor` source.kind（原生读取标题时只接受 fallback/provider/user）。
+ *
+ * `受影响` 是本次操作会删除/替换的原始序号集合，包含整个轮次区间而不只是当前
+ * 可见表面；压缩轮次没有表面 replacement 时也必须能刷新标题。
  */
-function 重设标题(会话, 事件列表, 遮蔽, 文本, 替换事件) {
-  const 集合 = new Set(遮蔽)
+function 重设标题(会话, 事件列表, 受影响, 文本, 替换事件) {
+  const 集合 = new Set(受影响)
   const 标题事件 = 事件列表.filter((事件) => 事件.type === 'session/title').at(-1)
   const 锚点 = 标题事件?.data?.messageSeqs
   if (标题事件 !== undefined && !(Array.isArray(锚点) && 锚点.some((序号) => 集合.has(序号)))) return { change: 'kept' }
@@ -209,8 +293,9 @@ async function 刷新投影缓存(宿主, 日志) {
 /**
  * 物理重写不保留任何备份：源目录一旦删除即不可恢复，失败时没有任何回滚路径。
  * 这是刻意的取舍——让重写链路的缺陷立刻暴露，而不是被回滚悄悄掩盖。
- * journal 用 sourceRevision / sourceRemoved / verified / cacheRefreshed 区分崩溃点：
- * rm 前可安全重试，readback 后只补缓存与收尾；源已删且候选未校验则不可恢复。
+ * journal 用 sourceRevision / verified / cacheRefreshed 区分崩溃点：
+ * rm 前（stat 仍匹配 sourcePath + revision）可安全重试，readback 后只补缓存与收尾；
+ * 源已删且候选未校验则整组进入 failed 终态，绝不在下次启动重复试探。
  */
 async function 执行重写(宿主, 存储, 操作列表, 原日志, 结果日志) {
   const 会话标识 = 操作列表[0].sessionId
@@ -220,7 +305,11 @@ async function 执行重写(宿主, 存储, 操作列表, 原日志, 结果日�
   if (源目录 === undefined) throw new Error('Session 尚未物化，无法重写')
   await 确认写所有权释放(宿主, 会话标识)
   const 分组标识 = randomUUID()
-  const 重写记录 = { groupId: 分组标识, sourcePath: 文件状态.location.path, sourceRevision: 文件状态.revision }
+  const 重写记录 = {
+    groupId: 分组标识,
+    sourcePath: 文件状态.location.path,
+    ...(文件状态.revision === undefined ? {} : { sourceRevision: 文件状态.revision }),
+  }
   const 记账 = async (补丁) => {
     for (let 操作 of 操作列表) {
       操作 = await 保存阶段(存储, 操作, 'rewrite-started', { rewrite: { ...操作.rewrite, ...补丁 } })
@@ -237,8 +326,9 @@ async function 执行重写(宿主, 存储, 操作列表, 原日志, 结果日�
   const 最新状态 = await 宿主.sessionPersistence.stat(会话标识)
   if (最新状态?.revision !== 文件状态.revision) throw new Error('Session 在重写准备期间发生变化，取消重写')
   try {
-    // 破坏性步骤前先记账：恢复时还要用 sourceRevision 证明源未变，不能把本标记当作 rm 已完成。
-    await 记账({ sourceRemoved: true })
+    // 不再写 sourceRemoved 布尔位：恢复判定直接比较 sourcePath 与 revision。
+    // rm 前日志仍是源、revision 相同，可安全重试；rm 后 sourcePath 消失或 revision 变化，
+    // 由 stat 唯一判定。少一个可歧义的状态位，就少一种误判。
     await fs.rm(源目录, { recursive: true, force: true })
     const 句柄 = await 宿主.sessionPersistence.create(结果日志.header, { inheritedEventCount: 0 })
     try {
@@ -272,28 +362,53 @@ async function 执行重写(宿主, 存储, 操作列表, 原日志, 结果日�
   }
 }
 
+/**
+ * 恢复未完成的重写组。返回 undefined 表示可以继续按消息证据收尾；
+ * 返回 { 消息, 操作 } 表示源日志已不可读，整组已标记为 failed 终态。
+ */
 async function 恢复重写(宿主, 存储, 会话标识) {
   const 分组 = new Map()
   for (const 操作 of 存储.list()) {
+    // failed/done 是终态，不能再被恢复逻辑重新打开。
     if (操作.sessionId !== 会话标识 || 操作.rewrite === undefined) continue
+    if (操作.phase === 'done' || 操作.phase === 'failed') continue
     const 分组标识 = 操作.rewrite.groupId
     if (!分组.has(分组标识)) 分组.set(分组标识, [])
     分组.get(分组标识).push(操作)
   }
+  let 不可恢复
   for (const 操作列表 of 分组.values()) {
     const 已确认 = 操作列表.some((操作) => 操作.phase === 'rewrite-durable')
     const 已校验 = 操作列表.some((操作) => 操作.rewrite.verified === true)
-    const 删除已开始 = 操作列表.some((操作) => 操作.rewrite.sourceRemoved === true)
     const 证据 = 操作列表[0].rewrite
-    if (!已确认 && 删除已开始 && !已校验) {
-      // sourceRemoved 在 rm 之前落盘，本身只是“删除已开始”，不是源已消失的证明。
+    if (!已确认 && !已校验) {
       // 只有 sourcePath + revision 仍精确匹配才能认定崩溃发生在 rm 之前并安全重试。
+      // rm 开始后源消失或 revision 变化，候选又未经 readback，已经没有任何安全恢复路径。
       const 当前状态 = await 宿主.sessionPersistence.stat(会话标识)
+      // 旧 journal 可能没有 sourceRevision：只要源 path 仍在，按未开始删除处理，
+      // 重写入口会重新 stat 并写入新 revision。新记录则必须 revision 精确匹配。
       const 源未变化 = 当前状态?.location?.path === 证据.sourcePath
-        && 证据.sourceRevision !== undefined && 当前状态?.revision === 证据.sourceRevision
+        && (证据.sourceRevision === undefined || 当前状态?.revision === 证据.sourceRevision)
       if (!源未变化) {
         const { groupId: 证据分组, candidatePath: 候选路径 } = 证据
-        throw new Error(`会话 ${会话标识} 的物理重写已不可恢复：源日志已删除且无备份，候选未通过校验（group ${证据分组}，候选 ${候选路径 ?? '未记录'}）`)
+        const 消息 = `会话 ${会话标识} 的物理重写已不可恢复：源日志已删除且无备份，候选未通过校验（group ${证据分组}，候选 ${候选路径 ?? '未记录'}）`
+        for (let 下标 = 0; 下标 < 操作列表.length; 下标 += 1) {
+          const 历史 = typeof 操作列表[下标].lastError === 'string' && 操作列表[下标].lastError !== ''
+            ? `\n原始失败：${操作列表[下标].lastError}`
+            : ''
+          操作列表[下标] = await 保存阶段(存储, 操作列表[下标], 'failed', {
+            lastError: `${消息}${历史}`,
+            result: {
+              sessionId: 操作列表[下标].sessionId,
+              requestId: 操作列表[下标].requestId,
+              status: 'failed',
+              code: 'rewrite-unrecoverable',
+              message: 消息,
+            },
+          })
+        }
+        不可恢复 ??= { 消息, 操作: 操作列表[0] }
+        continue
       }
     }
     if ((已确认 || 已校验) && !操作列表.every((操作) => 操作.rewrite.cacheRefreshed === true)) {
@@ -308,9 +423,10 @@ async function 恢复重写(宿主, 存储, 会话标识) {
     }
     // 源目录未变、候选已校验或整组 durable 都可安全重置；由消息证据决定下一步。
     for (const 操作 of 操作列表) {
-      await 保存阶段(存储, 操作, 操作.rewrite.resumePhase, { rewrite: undefined })
+      await 保存阶段(存储, 操作, 操作.rewrite.resumePhase ?? 'surface-committed', { rewrite: undefined })
     }
   }
+  return 不可恢复
 }
 
 async function 摘除登记(宿主, 会话标识, 保留工作区) {
@@ -320,25 +436,78 @@ async function 摘除登记(宿主, 会话标识, 保留工作区) {
   }
 }
 
+/**
+ * 完成记录只保留幂等重放与 requestId 冲突判定所需的最小字段：
+ * result 固化响应，messageId/text/workspaceId 用于拒绝同一 requestId 的异载荷。
+ * target、rewrite、中间 result 等可重算或已消费字段全部裁剪，避免 journal 无界膨胀。
+ */
 async function 标记完成(存储, 操作, 补丁 = {}) {
-  const 结果 = 操作.result !== undefined
-    ? { ...操作.result, status: 'done' }
-    : ['delete-round', 'edit-round'].includes(操作.kind)
-      ? 操作结果(操作, 'done')
-      : {
-        sessionId: 操作.sessionId,
-        requestId: 操作.requestId,
-        status: 'done',
-        message: 操作.kind === 'move-session' ? '会话已移动。' : '会话已删除。',
+  const 完成 = {
+    requestId: 操作.requestId,
+    sessionId: 操作.sessionId,
+    kind: 操作.kind,
+    phase: 'done',
+    createdAt: 操作.createdAt,
+    updatedAt: 当前时间(),
+    ...(操作.kind === 'move-session' ? { workspaceId: 操作.workspaceId } : {}),
+    ...(['delete-round', 'edit-round', 'edit-from-round'].includes(操作.kind)
+      ? {
+        messageId: 操作.messageId,
+        ...(['edit-round', 'edit-from-round'].includes(操作.kind) ? { text: 操作.text } : {}),
       }
-  return 保存阶段(存储, 操作, 'done', { ...补丁, result: 结果, rewrite: undefined, lastError: undefined })
+      : {}),
+    result: 完成结果(操作),
+    ...补丁,
+  }
+  await 存储.put(完成)
+  return 完成
+}
+
+function 精简完成结果(结果) {
+  if (结果 === null || typeof 结果 !== 'object' || Array.isArray(结果)) return 结果
+  if (结果.round === null || typeof 结果.round !== 'object' || Array.isArray(结果.round)) return 结果
+  const { ids: _标识, times: _时间, ...轮次 } = 结果.round
+  return { ...结果, round: 轮次 }
+}
+
+/**
+ * 一次性裁剪历史 done 记录：0.3.7 及更早把完整 target、消息/时间指纹和
+ * 中间 result 永久留在 journal，数万项数组会随每次读取放大。这里只保留
+ * 幂等重放与 requestId 冲突判定所需字段；失败不阻止插件启动。
+ */
+async function 裁剪历史完成记录(存储) {
+  for (const 操作 of 存储.list()) {
+    if (操作.phase !== 'done') continue
+    const 结果 = 操作.result === undefined ? 完成结果(操作) : 精简完成结果(操作.result)
+    const 需要裁剪 = 操作.target !== undefined || 操作.rewrite !== undefined
+      || 操作.sourceRevision !== undefined || 操作.replacementMessageId !== undefined
+      || 操作.replacementSeq !== undefined || 操作.clientTimeZone !== undefined
+      || 操作.lastError !== undefined || 结果 !== 操作.result
+    if (!需要裁剪) continue
+    const 完成 = {
+      requestId: 操作.requestId,
+      sessionId: 操作.sessionId,
+      kind: 操作.kind,
+      phase: 'done',
+      createdAt: 操作.createdAt,
+      updatedAt: 操作.updatedAt,
+      ...(操作.kind === 'move-session' ? { workspaceId: 操作.workspaceId } : {}),
+      ...(['delete-round', 'edit-round', 'edit-from-round'].includes(操作.kind)
+        ? {
+          messageId: 操作.messageId,
+          ...(['edit-round', 'edit-from-round'].includes(操作.kind) ? { text: 操作.text } : {}),
+        }
+        : {}),
+      result: 结果,
+    }
+    await 存储.put(完成)
+  }
 }
 
 async function 处理待办(宿主, 存储, 会话标识) {
-  let 操作列表 = 存储.list().filter((操作) => 操作.sessionId === 会话标识 && 操作.phase !== 'done')
-  if (操作列表.length === 0) return
-
-  const 删除会话 = 操作列表.find((操作) => 操作.kind === 'delete-session')
+  const 未完成 = (操作) => 操作.sessionId === 会话标识 && 操作.phase !== 'done' && 操作.phase !== 'failed'
+  const 全部未完成 = 存储.list().filter((操作) => 操作.sessionId === 会话标识 && 操作.phase !== 'done')
+  const 删除会话 = 全部未完成.find((操作) => 操作.kind === 'delete-session')
   if (删除会话 !== undefined) {
     await 摘除登记(宿主, 会话标识)
     if (宿主.sessions.get(会话标识) === undefined) {
@@ -349,18 +518,31 @@ async function 处理待办(宿主, 存储, 会话标识) {
       const 缓存 = path.join(process.env.DSH_HOME ?? path.join(os.homedir(), '.dsh'), 'storages', 'session_projcache', 'sessions', `${会话标识}.json`)
       await fs.rm(缓存, { force: true }).catch(() => {})
       try { await 宿主.workspaceRegistry.unarchiveSession(会话标识) } catch { /* 旧版本可能未归档 */ }
-      for (const 操作 of 操作列表) await 标记完成(存储, 操作)
+      // 整会话删除是用户明确终态，覆盖同 Session 的 failed 记录。
+      for (const 操作 of 全部未完成) await 标记完成(存储, 操作)
     }
     return
   }
+  let 操作列表 = 存储.list().filter(未完成)
+  if (操作列表.length === 0) return
 
   // 恢复也可能 rename/rm 目录，与重写一样只能在冷会话上执行。
   if (宿主.sessions.get(会话标识) !== undefined) return
-  await 恢复重写(宿主, 存储, 会话标识)
-  操作列表 = 存储.list().filter((操作) => 操作.sessionId === 会话标识 && 操作.phase !== 'done')
+  const 不可恢复 = await 恢复重写(宿主, 存储, 会话标识)
+  if (不可恢复 !== undefined) {
+    await 记诊断(宿主, `重写不可恢复 ${会话标识}：${不可恢复.消息}`, {
+      op: 不可恢复.操作.kind,
+      requestId: 不可恢复.操作.requestId,
+      sessionId: 会话标识,
+      phase: 'rewrite-started',
+      groupId: 不可恢复.操作.rewrite?.groupId,
+    })
+    return
+  }
+  操作列表 = 存储.list().filter(未完成)
 
   let 日志
-  const 预备轮次 = 操作列表.filter((操作) => ['delete-round', 'edit-round'].includes(操作.kind) && 操作.phase === 'prepared')
+  const 预备轮次 = 操作列表.filter((操作) => ['delete-round', 'edit-round', 'edit-from-round'].includes(操作.kind) && 操作.phase === 'prepared')
   if (预备轮次.length > 0) {
     日志 = await 读取日志(宿主, 会话标识)
     for (const 预备 of 预备轮次) {
@@ -374,16 +556,24 @@ async function 处理待办(宿主, 存储, 会话标识) {
         titleChange: 'none',
       })
     }
-    操作列表 = 存储.list().filter((操作) => 操作.sessionId === 会话标识 && 操作.phase !== 'done')
+    操作列表 = 存储.list().filter(未完成)
   }
 
   // 等待补发的编辑不在本次重写组内；其它操作若先重编号，会让它的 target/replacementSeq 失效。
   // 整 Session 暂停物理重写和移动，直到该 prompt 被接受。整会话删除已在上方独立处理，不受此限制。
-  if (操作列表.some((操作) => 操作.kind === 'edit-round' && 操作.phase === 'surface-committed')) return
+  // 0.3.7 及更早迁移的旧队列记录是没有 text 的 edit-round，本质是删除轮次；
+  // 转成 delete-round 收尾，避免永久暂停同 Session。
+  const 旧迁移轮次 = 操作列表.filter((操作) => 操作.kind === 'edit-round'
+    && (操作.text === undefined || 操作.text === '') && 操作.phase === 'surface-committed')
+  if (旧迁移轮次.length > 0) {
+    for (const 操作 of 旧迁移轮次) await 保存阶段(存储, 操作, 'surface-committed', { kind: 'delete-round' })
+    操作列表 = 存储.list().filter(未完成)
+  }
+  if (操作列表.some((操作) => ['edit-round', 'edit-from-round'].includes(操作.kind) && 操作.phase === 'surface-committed')) return
 
   // 编辑只有 prompt 已接受才允许冷收尾；prompt 失败时保留 replacement 与待重试状态，绝不伪装 done。
   const 轮次操作 = 操作列表.filter((操作) => (操作.kind === 'delete-round' && 操作.phase === 'surface-committed')
-    || (['delete-round', 'edit-round'].includes(操作.kind) && 操作.phase === 'prompt-accepted'))
+    || (['delete-round', 'edit-round', 'edit-from-round'].includes(操作.kind) && 操作.phase === 'prompt-accepted'))
   if (轮次操作.length > 0) {
     日志 ??= await 读取日志(宿主, 会话标识)
     if (日志.header?.isSeeded === true) throw new Error('fork 会话仅支持表面替换，不能物理重写')
@@ -410,7 +600,7 @@ async function 处理待办(宿主, 存储, 会话标识) {
     }
   }
 
-  操作列表 = 存储.list().filter((操作) => 操作.sessionId === 会话标识 && 操作.phase !== 'done')
+  操作列表 = 存储.list().filter(未完成)
   // 多个移动按登记顺序全部 drain；后一个目标覆盖前一个，绝不滞留到下次启动。
   for (const 移动 of 操作列表.filter((操作) => 操作.kind === 'move-session')) {
     const 工作区 = 宿主.workspaceRegistry.get(移动.workspaceId)
@@ -466,12 +656,11 @@ async function 迁移旧队列(宿主, 存储) {
       const 此刻 = 当前时间()
       const 目标 = 目标证据(轮次, 日志.events)
       const 操作 = {
-        requestId: 请求标识, sessionId: 会话标识, kind: 'edit-round', phase: 'surface-committed',
+        requestId: 请求标识, sessionId: 会话标识, kind: 'delete-round', phase: 'surface-committed',
         target: 目标, replacementSeq: 替换事件.seq, replacementMessageId: 替换事件.data.id,
         commandIds: Array.isArray(条目.命令ID) ? 条目.命令ID : [],
         createdAt: 此刻, updatedAt: 此刻,
       }
-      操作.result = 操作结果(操作, 'surface-committed')
       await 存储.put(操作)
     }
   }
@@ -486,15 +675,12 @@ export async function apply(宿主) {
   const 存储 = await 打开操作存储(宿主)
   const 串行 = 创建串行器()
   const 计时器 = new Map()
-  const 重试次数 = new Map()
+  const 重试状态 = new Map()
   let 启用 = true
 
-  async function 记日志(行) {
-    try {
-      const 目录 = path.join(process.env.DSH_HOME ?? path.join(os.homedir(), '.dsh'), 'storages', 'session-editor')
-      await fs.mkdir(目录, { recursive: true })
-      await fs.appendFile(path.join(目录, 'se.log'), `${new Date().toISOString()} ${行}\n`, 'utf8')
-    } catch { 宿主.logger?.warn?.('[session-editor] 无法写入诊断日志') }
+  await 初始化诊断日志(宿主)
+  try { await 裁剪历史完成记录(存储) } catch (错误) {
+    await 记诊断(宿主, `裁剪历史完成记录失败：${错误文本(错误)}`)
   }
 
   function 调度(会话标识, 延迟 = 0) {
@@ -502,12 +688,35 @@ export async function apply(宿主) {
     const 计时句柄 = setTimeout(() => {
       计时器.delete(会话标识)
       void 串行.run(会话标识, () => 处理待办(宿主, 存储, 会话标识)).then(() => {
-        重试次数.delete(会话标识)
+        重试状态.delete(会话标识)
       }).catch(async (错误) => {
-        await 记日志(`清理失败 ${会话标识}：${错误文本(错误)}`)
-        const 次数 = (重试次数.get(会话标识) ?? 0) + 1
-        重试次数.set(会话标识, 次数)
-        if (次数 <= 5) 调度(会话标识, 2000 * 2 ** (次数 - 1))
+        // 同一失败在一条重试链里只写首条和最终放弃；中间重试不重复膨胀日志。
+        const 指纹 = 错误指纹(错误)
+        const 之前 = 重试状态.get(会话标识)
+        const 新一轮 = 之前 === undefined || 之前.指纹 !== 指纹
+        const 次数 = 新一轮 ? 1 : 之前.次数 + 1
+        const 待办 = 存储.list().find((项) => 项.sessionId === 会话标识 && 项.phase !== 'done' && 项.phase !== 'failed')
+        const 上下文 = {
+          sessionId: 会话标识,
+          ...(待办 === undefined ? {} : {
+            op: 待办.kind,
+            requestId: 待办.requestId,
+            phase: 待办.phase,
+            ...(待办.rewrite?.groupId === undefined ? {} : { groupId: 待办.rewrite.groupId }),
+          }),
+        }
+        if (新一轮) {
+          await 记诊断(宿主, `待办处理失败 ${会话标识}：${错误文本(错误)}`, 上下文)
+          重试状态.set(会话标识, { 次数, 指纹 })
+        } else {
+          之前.次数 = 次数
+        }
+        if (次数 <= 5) {
+          调度(会话标识, 2000 * 2 ** (次数 - 1))
+        } else {
+          await 记诊断(宿主, `待办处理放弃 ${会话标识}：连续 ${次数} 次失败，最后一次：${错误文本(错误)}`, 上下文)
+          重试状态.delete(会话标识)
+        }
       })
     }, 延迟)
     计时句柄.unref?.()
@@ -519,7 +728,7 @@ export async function apply(宿主) {
     if (已有 !== undefined) {
       const 冲突 = 已有.sessionId !== 请求.sessionId || 已有.kind !== 请求.op
         || 已有.messageId !== 请求.messageId
-        || (已有.kind === 'edit-round' && 已有.text !== String(请求.text ?? ''))
+        || (['edit-round', 'edit-from-round'].includes(已有.kind) && 已有.text !== String(请求.text ?? ''))
       if (冲突) {
         const 错误 = new Error('requestId 已用于另一项操作或另一份载荷')
         错误.code = 'request-conflict'
@@ -529,27 +738,28 @@ export async function apply(宿主) {
     }
     const 事件列表 = await 读取事件(宿主, 请求.sessionId)
     const 轮次 = 解析目标轮次(事件列表, { messageId: 请求.messageId })
-    if (轮次 === undefined) throw new Error('找不到这条消息所属的轮次')
+    if (轮次 === undefined) {
+      const 错误 = new Error('找不到这条消息所属的轮次')
+      错误.code = 'round-not-found'
+      throw 错误
+    }
     验证轮次已结束(轮次)
-    const 文件状态 = await 宿主.sessionPersistence.stat(请求.sessionId)
     const 此刻 = 当前时间()
     const 操作 = {
       requestId: 请求.requestId,
       sessionId: 请求.sessionId,
       kind: 请求.op,
       phase: 'prepared',
-      target: 目标证据(轮次, 事件列表),
-      ...(文件状态?.revision === undefined ? {} : { sourceRevision: 文件状态.revision }),
+      target: 目标证据(轮次, 事件列表, 请求.op === 'edit-from-round'),
       replacementMessageId: `session-editor-${请求.requestId}`,
       messageId: 请求.messageId,
-      ...(请求.op === 'edit-round' ? {
+      ...(['edit-round', 'edit-from-round'].includes(请求.op) ? {
         text: String(请求.text ?? ''),
         ...(请求.clientTimeZone === undefined ? {} : { clientTimeZone: 请求.clientTimeZone }),
       } : {}),
       createdAt: 此刻,
       updatedAt: 此刻,
     }
-    操作.result = 操作结果(操作, 'prepared')
     await 存储.put(操作)
     return 操作
   }
@@ -557,11 +767,27 @@ export async function apply(宿主) {
   async function 处理轮次(请求) {
     let 操作 = await 读取或创建轮次操作(请求)
     if (操作.phase === 'done') return 成功(操作.result)
-    if (操作.kind === 'edit-round' && 操作.text.trim() === '') return 失败('empty-prompt', '新提问不能为空')
+    if (操作.phase === 'failed') {
+      return 失败(操作.result?.code ?? 'rewrite-unrecoverable', 操作.result?.message ?? 操作.lastError ?? '物理重写已不可恢复', 操作.result)
+    }
+    if (['edit-round', 'edit-from-round'].includes(操作.kind) && String(操作.text ?? '').trim() === '') return 失败('empty-prompt', '新提问不能为空')
+    if (操作.kind === 'edit-from-round' && 操作.phase === 'prepared') {
+      const 代理 = 宿主.agents.get(操作.sessionId)
+      // 截断必须同时取消后续待执行输入；目标轮已结束不代表更晚的轮次也已停止。
+      if (代理?.status === 'running') {
+        const 错误 = new Error('目标轮之后仍有正在执行的工作；请先停止生成，再从历史轮次重新提问')
+        错误.code = 'turn-active'
+        throw 错误
+      }
+      if (typeof 代理?.inbox?.clear !== 'function') throw new Error('当前 Agent 尚不支持清理后续输入队列')
+    }
     if (['rewrite-started', 'rewrite-durable'].includes(操作.phase)) {
       if (宿主.sessions.get(请求.sessionId) === undefined) await 处理待办(宿主, 存储, 请求.sessionId)
       操作 = 存储.get(操作.requestId)
       if (操作.phase === 'done') return 成功(操作.result)
+      if (操作.phase === 'failed') {
+        return 失败(操作.result?.code ?? 'rewrite-unrecoverable', 操作.result?.message ?? 操作.lastError ?? '物理重写已不可恢复', 操作.result)
+      }
       if (['rewrite-started', 'rewrite-durable'].includes(操作.phase)) {
         return 失败('rewrite-pending', '物理重写恢复尚未完成，不能直接判定本次操作')
       }
@@ -572,7 +798,9 @@ export async function apply(宿主) {
     let 替换事件 = 事件列表.find((事件) => 事件.type === 'user/message' && 事件.data?.id === 操作.replacementMessageId)
     let 标题 = { change: 'none', seq: undefined }
     // 编辑的 replacement 缺失只能证明旧轮已清理，不能证明 prompt 已接受；此时只允许补发。
-    const 仅补发 = 替换事件 === undefined && 操作.kind === 'edit-round' && 操作.phase === 'surface-committed'
+    // 旧版迁移记录没有 text，replacement 消失说明旧重写已完成，直接收尾而不是发空提问。
+    const 仅补发 = 替换事件 === undefined && ['edit-round', 'edit-from-round'].includes(操作.kind)
+      && 操作.phase === 'surface-committed' && typeof 操作.text === 'string' && 操作.text !== ''
     if (替换事件 === undefined && 操作.phase !== 'prepared' && !仅补发) {
       操作 = await 标记完成(存储, 操作)
       return 成功(操作.result)
@@ -593,7 +821,6 @@ export async function apply(宿主) {
         }
       const 元数据 = {
         version: 1, startSeq: 操作.target.startSeq, endSeq: 操作.target.endSeq,
-        ...(延迟物理 ? { deferred: true } : {}),
       }
       const 编辑可见 = 操作.kind === 'edit-round' && !延迟物理
       const 模板 = 事件列表.find((事件) => 事件.type === 'user/message')
@@ -605,15 +832,31 @@ export async function apply(宿主) {
       }
       // 原生 replace 必须留下一个 replacement；空 user 不含删除提示，且不受
       // developer/system 的 open-step 回读约束。物理重写时再删除这个空节点本身。
+      // 新截断编辑只由随后的原生 prompt 提供可见文本，不能在原位置再复制一份。
+      // 在写入隐藏标记的同一 flush 前持久取消旧 next-step/next-turn 队列。
+      if (操作.kind === 'edit-from-round') 宿主.agents.get(操作.sessionId).inbox.clear()
       替换事件 = 会话.append('user/message', 消息, 表面选项)
-      标题 = 编辑可见 ? 重设标题(会话, 事件列表, 遮蔽, 操作.text, 替换事件) : { change: 'none' }
-      if (标题.error !== undefined) await 记日志(`标题未重新生成 ${操作.requestId}：${标题.error}`)
+      // 轮次区间与已有 replacement 链都属于本次改写影响面；压缩轮次即使没有
+      // 可见表面，也要用编辑文本刷新标题，而不是保留旧标题或回落成未命名。
+      const 受影响 = new Set(遮蔽)
+      for (let 序号 = 操作.target.startSeq; 序号 <= 操作.target.endSeq; 序号 += 1) 受影响.add(序号)
+      for (const 序号 of 操作.target.replacementSeqs ?? []) 受影响.add(序号)
+      if (typeof 操作.replacementSeq === 'number') 受影响.add(操作.replacementSeq)
+      标题 = ['edit-round', 'edit-from-round'].includes(操作.kind)
+        ? 重设标题(会话, 事件列表, 受影响, 操作.text, 替换事件)
+        : { change: 'none' }
+      if (标题.error !== undefined) {
+        await 记诊断(宿主, `标题未重新生成 ${操作.requestId}：${标题.error}`, {
+          op: 操作.kind, requestId: 操作.requestId, sessionId: 操作.sessionId, phase: 'surface-committed',
+        })
+      }
       if (await 宿主.sessions.flush(会话) === false) throw new Error('没有持久化监听器确认本次删除标记')
       操作 = await 保存阶段(存储, 操作, 'surface-committed', {
         replacementSeq: 替换事件.seq,
         ...(延迟物理 ? { deferred: true } : {}),
         titleChange: 标题.change,
         titleSeq: 标题.seq,
+        titleError: 标题.error,
       })
     } else if (操作.phase === 'prepared') {
       // append/flush 与 phase 更新之间崩溃后的对账；提升阶段前必须重新确认 durable。
@@ -627,7 +870,7 @@ export async function apply(宿主) {
       })
     }
 
-    if (操作.kind === 'edit-round' && 操作.phase !== 'prompt-accepted') {
+    if (['edit-round', 'edit-from-round'].includes(操作.kind) && 操作.phase !== 'prompt-accepted') {
       try {
         await 宿主.sessionController.prompt({
           requestId: `session-editor-prompt-${操作.requestId}`,
@@ -643,10 +886,10 @@ export async function apply(宿主) {
         return 失败('prompt-failed', `旧轮已改写，但重新提问失败：${错误文本(错误)}。使用相同 requestId 重试只会补发提问。`, 操作结果(操作, 'prompt-failed'))
       }
     }
-    const 状态文本 = 操作.kind === 'edit-round' ? 'prompt-accepted' : 'surface-committed'
-    操作 = await 保存阶段(存储, 操作, 操作.phase, { result: 操作结果(操作, 状态文本) })
+    // 中间阶段只把结果交给本次响应；done 才固化 result 供跨重启幂等重放。
+    const 状态文本 = ['edit-round', 'edit-from-round'].includes(操作.kind) ? 'prompt-accepted' : 'surface-committed'
     调度(操作.sessionId)
-    return 成功(操作.result)
+    return 成功(操作结果(操作, 状态文本))
   }
 
   async function 处理会话操作(请求) {
@@ -657,6 +900,10 @@ export async function apply(宿主) {
         return 失败('request-conflict', 'requestId 已用于另一项操作或另一份载荷')
       }
       if (操作.phase === 'done') return 成功(操作.result)
+      // 整会话删除是用户明确终态，可以覆盖 failed；移动则已无源日志可迁移。
+      if (操作.phase === 'failed' && 操作.kind === 'move-session') {
+        return 失败(操作.result?.code ?? 'rewrite-unrecoverable', 操作.result?.message ?? 操作.lastError ?? '物理重写已不可恢复', 操作.result)
+      }
     } else {
       const 此刻 = 当前时间()
       操作 = {
@@ -672,7 +919,11 @@ export async function apply(宿主) {
     } else {
       // archive 先停活动并阻止后续 step；detach 让普通侧栏立即消失。物理删除仍等 writer 释放。
       try { await 宿主.workspaceRegistry.archiveSession(操作.sessionId, { stopActivity: true }) }
-      catch (错误) { await 记日志(`归档停止失败 ${操作.sessionId}：${错误文本(错误)}`) }
+      catch (错误) {
+        await 记诊断(宿主, `归档停止失败 ${操作.sessionId}：${错误文本(错误)}`, {
+          op: 操作.kind, requestId: 操作.requestId, sessionId: 操作.sessionId, phase: 操作.phase,
+        })
+      }
       await 摘除登记(宿主, 操作.sessionId)
       操作 = await 保存阶段(存储, 操作, 'detached')
     }
@@ -680,11 +931,14 @@ export async function apply(宿主) {
     else 调度(操作.sessionId)
     操作 = 存储.get(操作.requestId)
     if (操作.phase === 'done') return 成功(操作.result ?? { status: 'done', message: '操作已完成。' })
+    if (操作.phase === 'failed') {
+      return 失败(操作.result?.code ?? 'rewrite-unrecoverable', 操作.result?.message ?? 操作.lastError ?? '物理重写已不可恢复', 操作.result)
+    }
+    // queued 只是本次响应，不写回 journal；阶段仍以 detached/prepared 为准。
     const 消息 = 操作.kind === 'move-session'
       ? '移动已登记；该会话写句柄释放后完成迁移。'
       : '会话已从工作区移除；写句柄释放后将物理删除日志。'
-    操作 = await 保存阶段(存储, 操作, 操作.phase, { result: { status: 'queued', message: 消息 } })
-    return 成功(操作.result)
+    return 成功({ status: 'queued', message: 消息 })
   }
 
   const 服务 = {
@@ -703,6 +957,7 @@ export async function apply(宿主) {
             }
             case 'delete-round':
             case 'edit-round':
+            case 'edit-from-round':
               return await 处理轮次(请求)
             case 'delete-session':
             case 'move-session':
@@ -712,7 +967,15 @@ export async function apply(宿主) {
           }
         })
       } catch (错误) {
-        await 记日志(`操作失败 ${请求?.op ?? '(未知)'}：${错误文本(错误)}`)
+        // 业务拒绝不写文本日志；真正的内部/环境故障才需要人工排查。
+        if (!业务拒绝码.has(错误?.code)) {
+          await 记诊断(宿主, `操作失败 ${请求?.op ?? '(未知)'}：${错误文本(错误)}`, {
+            op: typeof 请求?.op === 'string' ? 请求.op : undefined,
+            requestId: typeof 请求?.requestId === 'string' ? 请求.requestId : undefined,
+            sessionId: typeof 请求?.sessionId === 'string' ? 请求.sessionId : undefined,
+            code: typeof 错误?.code === 'string' ? 错误.code : undefined,
+          })
+        }
         return 失败(typeof 错误?.code === 'string' ? 错误.code : 'operation-failed', 错误文本(错误))
       }
     },
@@ -731,6 +994,8 @@ export async function apply(宿主) {
   })
 
   await 迁移旧队列(宿主, 存储)
-  const 会话标识集 = new Set(存储.list().filter((操作) => 操作.phase !== 'done').map((操作) => 操作.sessionId))
+  const 会话标识集 = new Set(存储.list()
+    .filter((操作) => 操作.phase !== 'done' && 操作.phase !== 'failed')
+    .map((操作) => 操作.sessionId))
   for (const 会话标识 of 会话标识集) 调度(会话标识)
 }

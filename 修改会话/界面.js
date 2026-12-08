@@ -9,7 +9,7 @@ window.__ModuleLoader__.load({
     const 请求Schema = {
       type: 'object',
       properties: {
-        op: { type: 'string', enum: ['round-info', 'delete-round', 'edit-round', 'delete-session', 'move-session'] },
+        op: { type: 'string', enum: ['round-info', 'delete-round', 'edit-round', 'edit-from-round', 'delete-session', 'move-session'] },
         requestId: { type: 'string' }, sessionId: { type: 'string' }, messageId: { type: 'string' },
         text: { type: 'string' }, workspaceId: { type: 'string' }, clientTimeZone: { type: 'string' },
       },
@@ -338,11 +338,11 @@ window.__ModuleLoader__.load({
           const 值 = await 调用宿主(宿主, { op: 'round-info', sessionId: 会话ID, messageId: 消息ID });
           if (代际.current !== 标记) return;
           弹窗.打开({
-            标题: '编辑并重新提问', 编辑器: { 文本: String(值.round?.prompt || '') },
-            确认文案: '保存并重新提问',
+            标题: '从此轮截断并重新提问', 编辑器: { 文本: String(值.round?.prompt || '') },
+            确认文案: '删除旧后缀并重新提问',
             执行: async (请求标识, 输入) => {
               const 结果 = await 调用宿主(宿主, {
-                op: 'edit-round', requestId: 请求标识, sessionId: 会话ID, messageId: 消息ID,
+                op: 'edit-from-round', requestId: 请求标识, sessionId: 会话ID, messageId: 消息ID,
                 text: 输入.文本, clientTimeZone: 输入.clientTimeZone,
               });
               return 隐藏结果(结果);
@@ -361,7 +361,7 @@ window.__ModuleLoader__.load({
 
       // extraActions 已位于复制按钮之后，不能再用负 order 把它拉回左侧。
       return h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '8px' } },
-        h(图标按钮, { 标题: '编辑后立即重新提问', 图形: 图标.编辑, 禁用: 忙碌, 点击: 编辑 }),
+        h(图标按钮, { 标题: '从此轮截断并重新提问', 图形: 图标.编辑, 禁用: 忙碌, 点击: 编辑 }),
         h(图标按钮, { 标题: '删除这一轮对话', 图形: 图标.删除, 禁用: 忙碌, 点击: 删除 }),
       );
     }
@@ -441,7 +441,7 @@ window.__ModuleLoader__.load({
           : 当前.编辑器
             ? h('div', null,
               h('div', { style: { marginBottom: '8px', color: 'var(--dsw-alias-label-secondary)', lineHeight: 1.6 } },
-                '改写这一轮的提问，保存后立即用新内容重新提问。'),
+                '从这一轮开始删除旧提问、回答及其后的全部对话，再用新内容重新提问。此操作不会撤销旧对话已经产生的文件或命令副作用。'),
               h('textarea', {
                 ref: 文本域, value: 草稿, rows: 6, style: 文本域样式,
                 readOnly: 当前.忙碌 || 当前.已提交文本 !== undefined,

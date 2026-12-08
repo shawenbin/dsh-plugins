@@ -1,6 +1,6 @@
 {
   "name": "dsh-session-editor",
-  "version": "0.3.7",
+  "version": "0.4.1",
   "description": "对话编辑：在 DSH 会话界面上删除或改写某一轮对话并立即用新内容重新提问，或把整个会话从侧栏与磁盘删掉、移动到其它工作区。",
   "type": "module",
   "exports": {

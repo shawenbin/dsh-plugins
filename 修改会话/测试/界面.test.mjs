@@ -317,9 +317,11 @@ test('整轮删除直接执行不确认，编辑仍用 root 弹窗', async () =>
   await 编辑.props.点击()
   const 编辑请求 = 测试.弹窗.当前
   assert.equal(编辑请求.编辑器.文本, '原始提问')
+  assert.equal(编辑请求.标题, '从此轮截断并重新提问')
+  assert.match(JSON.stringify(测试.操作弹窗()), /其后的全部对话/)
   const 请求标识 = 编辑请求.请求标识
   assert.equal(await 编辑请求.执行(请求标识, { 文本: '改写后的提问', clientTimeZone: 'Asia/Shanghai' }), null)
-  assert.equal(调用.at(-1).op, 'edit-round')
+  assert.equal(调用.at(-1).op, 'edit-from-round')
   assert.equal(调用.at(-1).requestId, 请求标识)
   assert.equal(调用.at(-1).text, '改写后的提问')
   assert.equal(调用.at(-1).clientTimeZone, 'Asia/Shanghai')

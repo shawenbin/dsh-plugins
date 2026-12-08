@@ -158,6 +158,98 @@ test('title.messageSeqs 与 developer/message.headerSeq 正确重映射', () => 
   assert.ok(Object.values(开发者事件.data).every((值) => 值 !== undefined))
 })
 
+test('标题锚点被 replacement 删除时保留标题并改挂新提问', () => {
+  const 记录 = 日志([
+    事件(0, 'turn/start', { turn: 1 }),
+    用户(1, 'user-1', '旧问题'),
+    事件(2, 'turn/end', { turn: 1, reason: { kind: 'completed' } }),
+    用户(3, 'session-editor-op-1', '改写后的第一轮', {
+      surfaceOp: { op: 'replace', startSeq: 1, endSeq: 1 }, sourceEventSeqs: [1],
+    }),
+    事件(4, 'session/title', {
+      title: '改写后的第一轮', messageSeqs: [3],
+      source: { kind: 'provider', provider: 'session-editor' },
+    }),
+    用户(5, 'prompt-new', '改写后的第一轮'),
+    事件(6, 'turn/start', { turn: 2 }),
+    用户(7, 'user-2', '下一轮'),
+    事件(8, 'turn/end', { turn: 2, reason: { kind: 'completed' } }),
+  ])
+  const 计划 = 计划重写(记录, [删除证据(记录, 0, 2, 1, 3)])
+  assert.ok(计划.deleteSeqs.includes(4), '标题原本会被引用收敛删除')
+  const 结果 = 应用重写计划(记录, 计划)
+  const 标题 = 结果.events.find((事件) => 事件.type === 'session/title')
+  assert.ok(标题, '标题必须保留')
+  assert.equal(标题.data.title, '改写后的第一轮')
+  const 新提问 = 结果.events.find((事件) => 事件.data?.id === 'prompt-new')
+  assert.ok(新提问)
+  assert.deepEqual(标题.data.messageSeqs, [新提问.seq], '标题应改挂到 replacement 之后的新提问')
+  assert.ok(标题.seq > 新提问.seq, '标题必须排在它引用的消息之后，原生 V4 不允许引用更晚的事件')
+  assert.equal(结果.events.some((事件) => 事件.data?.id === 'session-editor-op-1'), false)
+})
+
+test('改挂后的最新标题仍排在历史标题之后', () => {
+  const 记录 = 日志([
+    事件(0, 'turn/start', { turn: 1 }),
+    用户(1, 'user-1', '旧问题'),
+    事件(2, 'turn/end', { turn: 1, reason: { kind: 'completed' } }),
+    用户(3, 'session-editor-op-1', 已删除文案, {
+      surfaceOp: { op: 'replace', startSeq: 1, endSeq: 1 }, sourceEventSeqs: [1],
+    }),
+    用户(4, 'prompt-new', '新问题'),
+    事件(5, 'session/title', {
+      title: '历史标题', messageSeqs: [4], source: { kind: 'fallback' },
+    }),
+    事件(6, 'step/start', { turn: 2, step: 1 }),
+    事件(7, 'session/title', {
+      title: '最新标题', messageSeqs: [3], source: { kind: 'provider', provider: 'session-editor' },
+    }),
+  ])
+  const 结果 = 应用重写计划(记录, 计划重写(记录, [删除证据(记录, 0, 2, 1, 3)]))
+  const 标题列表 = 结果.events.filter((事件) => 事件.type === 'session/title')
+  const 历史 = 标题列表.find((事件) => 事件.data.title === '历史标题')
+  const 最新 = 标题列表.find((事件) => 事件.data.title === '最新标题')
+  assert.ok(历史 && 最新)
+  assert.ok(最新.seq > 历史.seq, '最新标题必须排在历史标题之后，避免折叠回旧标题')
+  assert.deepEqual(最新.data.messageSeqs, [结果.events.find((事件) => 事件.data?.id === 'prompt-new').seq])
+})
+
+test('没有任何存活人类提问时标题降级为 user 来源的空锚点标题', () => {
+  const 记录 = 日志([
+    事件(0, 'turn/start', { turn: 1 }),
+    用户(1, 'user-1', '旧问题'),
+    事件(2, 'turn/end', { turn: 1, reason: { kind: 'completed' } }),
+    用户(3, 'session-editor-op-1', 已删除文案, {
+      surfaceOp: { op: 'replace', startSeq: 1, endSeq: 1 }, sourceEventSeqs: [1],
+    }),
+    事件(4, 'session/title', {
+      title: '改写后的第一轮', messageSeqs: [3],
+      source: { kind: 'provider', provider: 'session-editor' },
+    }),
+  ])
+  const 结果 = 应用重写计划(记录, 计划重写(记录, [删除证据(记录, 0, 2, 1, 3)]))
+  const 标题 = 结果.events.find((事件) => 事件.type === 'session/title')
+  assert.ok(标题, '没有人类提问时仍应保留展示标题')
+  assert.deepEqual(标题.data.messageSeqs, [])
+  assert.deepEqual(标题.data.source, { kind: 'user' }, '空锚点标题只有 user 来源能通过原生校验')
+  assert.deepEqual(结果.events.map((事件) => 事件.seq), Array.from({ length: 结果.events.length }, (忽略, 下标) => 下标))
+})
+
+test('直接落在删除区间内的标题仍随轮次删除，不复活旧标题', () => {
+  const 记录 = 日志([
+    事件(0, 'turn/start', { turn: 1 }),
+    用户(1, 'user-1', '旧问题'),
+    事件(2, 'session/title', {
+      title: '旧问题', messageSeqs: [1], source: { kind: 'fallback' },
+    }),
+    事件(3, 'turn/end', { turn: 1, reason: { kind: 'completed' } }),
+    用户(4, 'user-2', '保留问题'),
+  ])
+  const 结果 = 应用重写计划(记录, 计划重写(记录, [删除证据(记录, 0, 3, 1, undefined)]))
+  assert.equal(结果.events.some((事件) => 事件.type === 'session/title'), false)
+  assert.equal(结果.events.some((事件) => 事件.data?.id === 'user-2'), true)
+})
+
 test('UUID 只出现在用户正文时不会误删该消息', () => {
   const 记录 = 日志([
     事件(0, 'turn/start', { turn: 1 }),
