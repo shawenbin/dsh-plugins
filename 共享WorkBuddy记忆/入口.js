@@ -44,13 +44,13 @@ const 默认配置 = {
 }
 
 /** 解析当前会话的项目根；无活动 agent（如标题生成）时不注入项目级内容。 */
-function 当前项目根(ctx, 配置, 上下文) {
-  const agent = 上下文?.agent
-  const session = agent?.session
-  if (session === undefined) return undefined
+function 当前项目根(宿主, 配置, 上下文) {
+  const 代理 = 上下文?.agent
+  const 会话 = 代理?.session
+  if (会话 === undefined) return undefined
   try {
-    const 固定目录 = session.header?.cwd?.trim()
-    const 工作目录 = 固定目录 || ctx.workingDirectory.get(session)
+    const 固定目录 = 会话.header?.cwd?.trim()
+    const 工作目录 = 固定目录 || 宿主.workingDirectory.get(会话)
     return 项目根目录(工作目录, 配置.projectRootMarkers)
   } catch {
     return undefined
@@ -77,32 +77,32 @@ function 注入记忆内容(配置, 项目根, 告警) {
   return 块.join('\n\n')
 }
 
-export function apply(ctx, 用户配置 = {}) {
+export function apply(宿主, 用户配置 = {}) {
   const 配置 = { ...默认配置, ...用户配置 }
   if (!配置.enabled) return
-  const 告警 = (文本) => ctx.logger.warn(`[WorkBuddy 记忆] ${文本}`)
+  const 告警 = (文本) => 宿主.logger.warn(`[WorkBuddy 记忆] ${文本}`)
 
   if (配置.injectPolicy) {
-    ctx.systemPrompt.section({
+    宿主.systemPrompt.section({
       name: 'workbuddy-memory:policy',
       order: 8600,
       interpolate: false,
-      text: (上下文) => 策略文本(配置, 当前项目根(ctx, 配置, 上下文)),
+      text: (上下文) => 策略文本(配置, 当前项目根(宿主, 配置, 上下文)),
     })
   }
 
   if (配置.injectContent) {
-    ctx.systemPrompt.section({
+    宿主.systemPrompt.section({
       name: 'workbuddy-memory:content',
       order: 8601,
       interpolate: false,
       text: (上下文) => {
-        const 项目根 = 当前项目根(ctx, 配置, 上下文)
+        const 项目根 = 当前项目根(宿主, 配置, 上下文)
         if (项目根 === undefined) return ''
         return 注入记忆内容(配置, 项目根, 告警)
       },
     })
   }
 
-  for (const 工具 of 创建工具({ ctx, 配置 })) ctx.tools.register(工具)
+  for (const 工具 of 创建工具({ 宿主, 配置 })) 宿主.tools.register(工具)
 }

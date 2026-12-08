@@ -107,11 +107,11 @@ export function 日志清单(目录) {
 }
 
 /** 通过 ctx.fs 读取记忆文件，不存在时返回空文本。 */
-export async function 读取记忆文本(文件系统, 路径, signal) {
-  const 目标 = await 文件系统.resolve(路径, { signal })
-  const 信息 = await 文件系统.stat(目标, signal)
+export async function 读取记忆文本(文件系统, 路径, 中止信号) {
+  const 目标 = await 文件系统.resolve(路径, { signal: 中止信号 })
+  const 信息 = await 文件系统.stat(目标, 中止信号)
   if (信息 === undefined) return { 存在: false, 文本: '' }
-  const 文本 = await 文件系统.readText(目标, signal)
+  const 文本 = await 文件系统.readText(目标, 中止信号)
   return { 存在: true, 文本 }
 }
 
@@ -120,9 +120,9 @@ export async function 读取记忆文本(文件系统, 路径, signal) {
  * 必须传入会话当前的沙箱策略：受限后端的默认模式是 workspace-write，
  * 省略策略会绕过会话的 danger-full-access 设定而被默认模式拒绝。
  */
-export async function 写入记忆文本(文件系统, 路径, 文本, signal, 沙箱策略) {
-  const 目标 = await 文件系统.resolve(路径, { signal })
-  await 文件系统.writeText(目标, 文本, undefined, signal, 沙箱策略)
+export async function 写入记忆文本(文件系统, 路径, 文本, 中止信号, 沙箱策略) {
+  const 目标 = await 文件系统.resolve(路径, { signal: 中止信号 })
+  await 文件系统.writeText(目标, 文本, undefined, 中止信号, 沙箱策略)
 }
 
 /** 追加语义：保留已有内容，追加块去尾空白，块之间保证换行，文件以换行结尾。 */

@@ -15,14 +15,11 @@
     "策略.js",
     "工具.js",
     "cordis.patch.yml",
-    "文档/preview.svg",
+    "文档/预览.svg",
     "图标.svg",
     "读我.md",
     "LICENSE"
   ],
-  "scripts": {
-    "check": "node --check 入口.js && node --check 路径.js && node --check 记忆文件.js && node --check 策略.js && node --check 工具.js"
-  },
   "license": "MIT",
   "author": "shawenbin",
   "repository": {
@@ -45,7 +42,7 @@
     "workbuddy"
   ],
   "engines": {
-    "node": ">=22",
+    "node": ">=24.9.0",
     "dsh": "^0.2.2-rc.5"
   },
   "dsh": {
