@@ -484,10 +484,11 @@ window.__ModuleLoader__.load({
           ...(视图.lastError
             ? [h('dt', { key: 'error-dt' }, 译('dock.lastError')), h('dd', { key: 'error-dd', className: 'dsh-context-dock-error' }, 视图.lastError)]
             : [])),
-        h('p', { className: 'dsh-context-dock-note' }, 译('dock.note')),
+        // 零次压缩时这一句就是唯一的文字：此时既没有折叠量也没有净节省，
+        // 「累计输入不等于净节省」无从谈起，用户也明确要求「压缩 0 次点击后不需要解释」。
         次数 === 0 && 原生次数 === 0
-          ? h('p', { className: 'dsh-context-dock-empty' }, 译('dock.empty'))
-          : null,
+          ? null
+          : (次数 > 0 ? h('p', { className: 'dsh-context-dock-note' }, 译('dock.note')) : null),
         插件块.length > 0 ? h('div', { className: 'dsh-context-dock-section' }, 译('dock.blockList')) : null,
         显示块.length < 插件块.length
           ? h('p', { className: 'dsh-context-dock-note' }, 译('dock.showingRecent', { shown: 显示块.length, total: 插件块.length }))
