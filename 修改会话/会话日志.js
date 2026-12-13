@@ -91,6 +91,41 @@ export function 折叠表面(事件列表) {
 }
 
 /**
+ * 计算一次删除/编辑必须遮蔽的表面节点。
+ *
+ * 表面节点顺序不按 seq 单调：早先轮次的 replacement 会占据靠前的索引，却拥有比
+ * 目标区间更大的 seq（例如 seq 6866 的删除节点停在索引 2）。因此绝不能拿数值区间
+ * 去过滤节点再取首尾，否则会选中更早轮次的 replacement，并把原生 replace 的索引
+ * 区间一路拉宽，让无关节点被静默卷入而 sourceEventSeqs 缺项 → 原生校验拒绝
+ * `surface replace: sourceEventSeqs must include every shadowed surface node`。
+ *
+ * 归属按节点自身来源判定：append 节点看自己的 seq 是否落在轮次区间；replacement
+ * 节点看它替换的原始区间是否与轮次区间相交。随后按首末命中节点的索引取连续区间，
+ * 满足原生「replace 必须覆盖索引区间内全部表面节点」的约束。
+ */
+export function 计算遮蔽表面(事件列表, 目标) {
+  const 节点 = 折叠表面(事件列表)
+  const 按序号 = new Map(事件列表.map((事件) => [事件.seq, 事件]))
+  // 全局系统提示始终占索引 0，每轮都会被 system/message 替换链重写一次，因此它自己
+  // 的 seq 常常落在某一轮的区间内。轮次删除绝不能遮蔽它，否则会删掉受保护的系统头
+  // （原生只允许 system/message 单节点改写），也会让窗口从 index 0 一路拉开。
+  const 受保护头 = 节点[0] !== undefined && 按序号.get(节点[0])?.type === 'system/message' ? 节点[0] : undefined
+  const 命中 = 节点.filter((序号) => {
+    if (序号 === 受保护头) return false
+    const 事件 = 按序号.get(序号)
+    if (事件 === undefined) return false
+    const 操作 = 事件.surfaceOp ?? 'append'
+    if (操作 === 'append') return 序号 >= 目标.startSeq && 序号 <= 目标.endSeq
+    return 操作.startSeq <= 目标.endSeq && 操作.endSeq >= 目标.startSeq
+  })
+  if (命中.length === 0) return []
+  const 起 = 节点.indexOf(命中[0])
+  const 止 = 节点.indexOf(命中.at(-1))
+  if (止 < 起) return []
+  return 节点.slice(起, 止 + 1)
+}
+
+/**
  * 追踪原生 V4 的受保护系统头及其单节点 replace 链。
  * 首轮物理删除不能把这条全局系统提示当作普通轮次内容一起删掉。
  */
@@ -576,46 +611,54 @@ export function 应用重写计划(日志, 计划) {
 
   const 被删集合 = new Set(计划.deleteSeqs)
   const 被删轮次 = new Set(计划.deletedTurns)
-  // 标题是展示状态，不该因为锚点所在的 replacement 被物理删除而一起消失。
-  // 直接落在目标区间内的标题仍随轮次删除；仅被引用收敛牵连、且位于目标区间外的
-  // 标题保留，并把失去的锚点改挂到同一编辑/删除之后的存活用户提问。
-  const 直接删除 = new Set()
-  for (const 任务 of 计划.tasks ?? []) {
-    if (!Number.isSafeInteger(任务.startSeq) || !Number.isSafeInteger(任务.endSeq)) continue
-    for (let 序号 = 任务.startSeq; 序号 <= 任务.endSeq; 序号 += 1) 直接删除.add(序号)
-  }
+  // 标题是会话级展示状态，不是某一轮的附属内容。物理重写只保留最新标题：
+  // 标题事件本身落在删除区间内也要先摘出来；锚点仍存活时保持原锚点，
+  // 锚点被删时改挂到锚点之后仍存活的人类提问，完全没有存活提问时降级为
+  // user 来源空锚点。这样避免侧栏回落成“未命名”。
   const 标题重挂 = new Map()
-  const 最新标题序号 = 事件列表.filter((事件) => 事件.type === 'session/title').at(-1)?.seq
-  for (const 事件 of 事件列表) {
-    // 只保留最新标题；更早的标题已被它取代，随引用收敛删除，避免 journal 里堆旧标题。
-    if (事件.type !== 'session/title' || !被删集合.has(事件.seq)
-      || 直接删除.has(事件.seq) || 事件.seq !== 最新标题序号) continue
-    被删集合.delete(事件.seq)
-    const 原挂 = Array.isArray(事件.data?.messageSeqs)
-      ? 事件.data.messageSeqs.filter((序号) => typeof 序号 === 'number')
+  const 最新标题 = 事件列表.filter((事件) => 事件.type === 'session/title').at(-1)
+  if (最新标题 !== undefined) {
+    // 最新标题即使被任务区间覆盖，也先移出删除集合，由下面统一校准锚点。
+    被删集合.delete(最新标题.seq)
+    const 原挂 = Array.isArray(最新标题.data?.messageSeqs)
+      ? 最新标题.data.messageSeqs.filter((序号) => typeof 序号 === 'number')
       : []
-    标题重挂.set(事件.seq, {
-      保留: 原挂.filter((序号) => !被删集合.has(序号)),
-      锚点最大: 原挂.length === 0 ? -1 : Math.max(...原挂),
-    })
+    const 原来源 = 最新标题.data?.source
+    // 原生 copySessionTitleSource 只接受 user/provider/fallback；未知 kind 会在下次加载时
+    // assertNever。保留标题文本并降级为 user 空锚点，绝不写出必崩的日志。
+    const 合法来源 = 原来源?.kind === 'user' || 原来源?.kind === 'provider' || 原来源?.kind === 'fallback'
+    const 用户标题 = 原来源?.kind === 'user' || !合法来源 || 原挂.length === 0
+    // 只接受删除集合之外、早于标题事件、且仍是合法人类提问的锚点。
+    const 保留 = 用户标题
+      ? []
+      : 原挂.filter((序号) => 序号 < 最新标题.seq
+        && !被删集合.has(序号) && 可作为标题锚点(事件列表[序号]))
+    if (用户标题) {
+      标题重挂.set(最新标题.seq, { 保留: [], 转用户标题: true })
+    } else if (保留.length > 0) {
+      标题重挂.set(最新标题.seq, { 保留, 转用户标题: false })
+    } else {
+      // 锚点全被删：优先挂到锚点之后的存活提问（编辑产生的新 prompt 总在
+      // replacement 之后）；没有更晚的提问时退回第一个存活提问。
+      const 锚点最大 = 原挂.length === 0 ? -1 : Math.max(...原挂)
+      const 之后 = 事件列表.find((事件) => 事件.seq > 锚点最大
+        && !被删集合.has(事件.seq) && 可作为标题锚点(事件))
+      const 首个可挂 = 事件列表.find((事件) => !被删集合.has(事件.seq)
+        && 可作为标题锚点(事件))
+      const 目标 = 之后 ?? 首个可挂
+      if (目标 === undefined) {
+        // 原生 V4 只允许 user 来源的标题带空 messageSeqs；provider/fallback 带空锚点
+        // 会让整份日志在下次加载时报 title messageSeqs must be empty exactly for a user title。
+        // 这里没有任何人类提问可引用，把标题降级为用户自定义标题，保留展示文本。
+        标题重挂.set(最新标题.seq, { 保留: [], 转用户标题: true })
+      } else {
+        标题重挂.set(最新标题.seq, {
+          保留: [目标.seq], 转移目标: 目标.seq, 转用户标题: false,
+        })
+      }
+    }
   }
   const 存活 = 事件列表.filter((事件) => !被删集合.has(事件.seq))
-  const 首个可挂 = 存活.find(可作为标题锚点)
-  for (const [序号, 挂] of 标题重挂) {
-    if (挂.保留.length > 0) continue
-    // 优先挂到锚点之后的提问（编辑产生的新 prompt 总在 replacement 之后）；
-    // 没有更晚的提问时退回第一个存活提问。
-    const 之后 = 存活.find((事件) => 事件.seq > 挂.锚点最大 && 可作为标题锚点(事件))
-    const 目标 = 之后 ?? 首个可挂
-    if (目标 === undefined) {
-      // 原生 V4 只允许 user 来源的标题带空 messageSeqs；provider/fallback 带空锚点
-      // 会让整份日志在下次加载时报 title messageSeqs must be empty exactly for a user title。
-      // 这里没有任何人类提问可引用，把标题降级为用户自定义标题，保留展示文本。
-      标题重挂.set(序号, { ...挂, 保留: [], 转用户标题: true })
-      continue
-    }
-    标题重挂.set(序号, { ...挂, 保留: [目标.seq], 转移目标: 目标.seq })
-  }
   // 原生 V4 还要求 messageSeqs 必须指向标题事件之前的消息。改挂到标题之后的新提问时，
   // 标题事件本身必须一起后移；否则会写出 seq 95 的标题引用 seq 100 的坏日志。
   const 最终顺序 = [...存活]

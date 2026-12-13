@@ -8,7 +8,7 @@ import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import {
-  构造消息, 折叠表面, 解析目标轮次, 计划重写, 应用重写计划,
+  已删除文案, 构造消息, 计算遮蔽表面, 解析目标轮次, 计划重写, 应用重写计划,
 } from './会话日志.js'
 import { 打开操作存储 } from './操作存储.js'
 import { TYPERT } from './远程.js'
@@ -806,10 +806,9 @@ export async function apply(宿主) {
       return 成功(操作.result)
     }
     if (替换事件 === undefined && !仅补发) {
-      const 节点 = 折叠表面(事件列表)
-      const 替换链 = new Set(操作.target.replacementSeqs ?? [])
-      let 遮蔽 = 节点.filter((序号) => (序号 >= 操作.target.startSeq && 序号 <= 操作.target.endSeq) || 替换链.has(序号))
-      if (节点[0] === 遮蔽[0] && 事件列表.find((事件) => 事件.seq === 遮蔽[0])?.type === 'system/message') 遮蔽 = 遮蔽.slice(1)
+      // 遮蔽必须按表面索引区间取连续节点：更早轮次的 replacement 会排在前面却
+      // 带着更大的 seq，按数值过滤会选错边界并把无关节点卷进 replace 区间。
+      const 遮蔽 = 计算遮蔽表面(事件列表, 操作.target)
       // 已被 compaction 覆盖的轮次没有可替换的表面消息。追加删除标记用于
       // UI 与精确物理重写证据；相关压缩摘要在冷会话重写时一并失效。
       const 延迟物理 = 遮蔽.length === 0
@@ -824,14 +823,13 @@ export async function apply(宿主) {
       }
       const 编辑可见 = 操作.kind === 'edit-round' && !延迟物理
       const 模板 = 事件列表.find((事件) => 事件.type === 'user/message')
-      const 消息 = 构造消息(模板?.data, 编辑可见 ? 操作.text : '', 操作.replacementMessageId)
-      if (!编辑可见) 消息.content = []
+      const 消息 = 构造消息(模板?.data, 编辑可见 ? 操作.text : 已删除文案, 操作.replacementMessageId)
       消息.source = {
         kind: 'user',
         sessionEditor: { ...元数据, ...(编辑可见 ? {} : { tombstone: true }) },
       }
-      // 原生 replace 必须留下一个 replacement；空 user 不含删除提示，且不受
-      // developer/system 的 open-step 回读约束。物理重写时再删除这个空节点本身。
+      // 原生 replace 必须留下一个 replacement。删除墓碑使用非空说明：空 user 会原样进入
+      // pi-ai 等请求投影，部分接口因此拒绝请求；界面仍隐藏墓碑，冷物理重写再删除节点本身。
       // 新截断编辑只由随后的原生 prompt 提供可见文本，不能在原位置再复制一份。
       // 在写入隐藏标记的同一 flush 前持久取消旧 next-step/next-turn 队列。
       if (操作.kind === 'edit-from-round') 宿主.agents.get(操作.sessionId).inbox.clear()
