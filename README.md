@@ -11,15 +11,15 @@
 - **注释与文档是中文的**：设计取舍、失败教训、安全边界都用中文写清楚；每个包只有一份 `读我.md`，没有英文版，也不维护多份说明。
 - **英文只出现在不得不用的地方**：npm 包名与 `package.json` 字段、DSH 插件协议导出（`name` / `inject` / `apply` / `Config`）、模型工具名与参数（`context_compress`、`memory_write`）、持久化与传输字段（`sessionId`、`surfaceOp`）等。这些名字是宿主契约或已有磁盘数据的一部分，改成中文会直接破坏兼容性。
 
-一句话：**内部实现全中文，对外契约保留英文**。三个包都遵守这条约定，改动时请保持。
+一句话：**内部实现全中文，对外契约保留英文**。三个包都遵守这条约定。
 
 ## 三个插件
 
-| 目录 | npm 包 | 一句话作用 |
-| --- | --- | --- |
-| [`上下文`](上下文) | `dsh-lightweight-context` | 把较早历史折叠成分层摘要，原文仍可检索恢复 |
+| 目录                               | npm 包                         | 一句话作用                         |
+| -------------------------------- | ----------------------------- | ----------------------------- |
+| [`上下文`](上下文)                     | `dsh-lightweight-context`     | 把较早历史折叠成分层摘要，原文仍可检索恢复         |
 | [`共享WorkBuddy记忆`](共享WorkBuddy记忆) | `dsh-workbuddy-shared-memory` | DSH 与 WorkBuddy 桌面应用读写同一份记忆文件 |
-| [`修改会话`](修改会话) | `dsh-session-editor` | 删除或改写某一轮对话、删除整个会话、移动工作区 |
+| [`修改会话`](修改会话)                   | `dsh-session-editor`          | 删除或改写某一轮对话、删除整个会话、移动工作区       |
 
 ### 上下文：让长会话始终装得下，也找得回
 
@@ -50,41 +50,7 @@ DSH 和 WorkBuddy 桌面应用各自维护记忆，就会出现「这边刚记�
 - **删除或移动整个会话**：从侧栏与磁盘删除，或移到其它工作区。
 - **安全边界清晰**：活动轮次先改表面，冷会话再做物理重写；重写带证据校验、崩溃恢复与投影缓存重建，fork 会话只做表面整理。删除只影响会话记录与后续模型上下文，**不撤销当时已发生的文件修改等外部副作用**。
 
-用户消息上的操作按钮依赖同版本的「原生用户操作」补丁 bundle：它是本地私有的原生 Chat 兼容层，不随仓库与 npm 包发布，源码与构建说明保留在本机。
-
-## 安装
-
-推荐用 DSH 自己的插件管理器（会做版本要求检查、写 profile 的 bundle 列表、支持卸载）：
-
-```
-让 DSH 执行：plugin_manager install_bundle，target 填 dsh-lightweight-context@0.3.1
-或直接在 Web 界面的 Plugins 页面搜索安装。
-```
-
-另外两个同理：`dsh-workbuddy-shared-memory@0.1.1`、`dsh-session-editor@0.4.1`。手动安装等价于在 profile 目录里装依赖并把包名加进 `dsh.profile.bundles`：
-
-```bash
-cd ~/.dsh/profiles/desktop
-pnpm add dsh-lightweight-context
-```
-
-装完**新开一个会话**再生效——已打开的会话不会追溯改变插件修订。带 Host 半的插件（`共享WorkBuddy记忆`、`修改会话`）还需要重启 DSH 才会加载。
-
-## 版本要求
-
-三个包都声明 `engines.dsh: "^0.2.2-rc.5"`，即在 DSH `0.2.2-rc.5` 上开发验证、允许后续 `0.2.x`；同时都要求 Node `>=24.9.0`。DSH 安装时会读这两个字段（`engines.dsh` 缺失时回退到 `peerDependencies` 里的 `@deepseek-ai/*` 范围），不满足会拒绝安装。跨小版本升级前请按对应包 `读我.md` 的核对项人工验证一遍。
-
-## 开发与构建
-
-三个包互相独立，各自安装：
-
-```bash
-cd 上下文 && npm install && npm run build   # tsup 打包到 产物/，唯一的构建步骤
-cd 共享WorkBuddy记忆 && npm install          # 纯 JavaScript，无构建步骤
-cd 修改会话 && npm install                   # 纯 JavaScript，无构建步骤
-```
-
-三个包都不附带自动化测试。改动后请按各包 `读我.md` 的核对项在真实页面上人工验证，CI 只做语法与入口可加载检查。`产物/`、`node_modules/`、`.workbuddy/` 以及探针、调研、统计视图等本机素材已被 `.gitignore` 排除，不要提交。
+用户消息上的操作按钮直接注册到 DSH `0.3.0` 原生的 `conversation.chat.user-actions` Slot，不再需要额外的原生补丁 bundle。
 
 ## 仓库结构
 
@@ -106,7 +72,7 @@ cd 修改会话 && npm install                   # 纯 JavaScript，无构建步
 └── LICENSE                  MIT（英文原文，文件名为生态约定）
 ```
 
-本地另有 `开源发布.ps1`（发布脚本）以及 `统计视图/`（把 DSH 实验性 Statistics 面板挂到会话视图）与 `研究/`（调研归档），都不在开源范围内，已被 `.gitignore` 排除。
+
 
 ## 许可
 
