@@ -1,0 +1,71 @@
+{
+  "name": "dsh-strong-fast-pairing",
+  "version": "0.1.0",
+  "description": "强快模型搭配：主 Agent 按任务风险和可验证性选择固定模型路由，快速模型返工后仍不合格则升级旗舰模型。",
+  "type": "module",
+  "exports": {
+    ".": "./入口.js",
+    "./client": "./客户端.js",
+    "./locale/*.json": "./语言/*.json",
+    "./icon": "./图标.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "入口.js",
+    "策略.js",
+    "委派.js",
+    "客户端.js",
+    "插件配置.yml",
+    "语言/*.json",
+    "文档",
+    "图标.svg",
+    "读我.md",
+    "许可证.txt"
+  ],
+  "scripts": {
+    "test": "node --test 测试/*.测试.js",
+    "check": "node --check 入口.js && node --check 策略.js && node --check 委派.js && node --check 客户端.js && node --test 测试/*.测试.js"
+  },
+  "license": "MIT",
+  "author": "shawenbin",
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "subagent",
+    "model-routing"
+  ],
+  "engines": {
+    "node": ">=24.9.0",
+    "dsh": "^0.3.0-rc.2"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./插件配置.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-settings"
+      ]
+    }
+  },
+  "peerDependencies": {
+    "@deepseek-ai/dsh-tools": "^0.3.0-rc.2",
+    "@deepseek-ai/schemastery": "^3.20.0"
+  },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/dsh-tools": {
+      "optional": true
+    },
+    "@deepseek-ai/schemastery": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@deepseek-ai/dsh-tools": "0.3.0-rc.2",
+    "@deepseek-ai/schemastery": "3.20.0",
+    "yaml": "^2.8.1"
+  }
+}

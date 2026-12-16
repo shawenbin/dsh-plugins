@@ -1,0 +1,17 @@
+# 调度策略与两条固定模型路由。两个委派工具由本插件自己注册，
+# 路由在这里修改后重新组合插件即可生效，调用方不能通过工具参数覆盖。
+- insert:
+    - id: strong-fast-pairing
+      name: dsh-strong-fast-pairing
+      config:
+        启用: true
+        快速模型:
+          服务商: sensenova
+          模型: deepseek-flash
+          推理等级: low
+        旗舰模型:
+          服务商: nvidia
+          模型: moonshotai/kimi-k3.1-pro
+          推理等级: high
+        快速模型修复次数: 1
+        注入子代理策略: true

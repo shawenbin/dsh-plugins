@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "强快模型搭配",
+    "description": "新增 delegate_fast 与 delegate_flagship 两个固定路由子代理工具。主 Agent 按任务难度、错误代价和可验证性分工，快速模型默认执行，允许一次定向修复，仍失败则带上下文升级旗舰模型；主 Agent 负责最终验收。默认使用 sensenova/deepseek-flash 与 nvidia/moonshotai/kimi-k3.1-pro，可在插件配置.yml 修改。插件不改变主会话模型，也不会自动安装或启用智能体团队协作。",
+    "detail": "文档/详细说明.md"
+  }
+}

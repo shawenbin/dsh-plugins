@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Strong-fast model pairing",
+    "description": "Adds two fixed-route delegation tools, delegate_fast and delegate_flagship. The lead routes work by difficulty, risk, and verifiability; fast workers handle routine tasks by default, receive one targeted repair chance, and escalate unresolved failures to a flagship worker with context. The lead remains responsible for final integration and validation. Defaults are sensenova/deepseek-flash and nvidia/moonshotai/kimi-k3.1-pro, editable in 插件配置.yml. The plugin does not change the root model or enable Agent teamwork.",
+    "detail": "文档/详细说明.md"
+  }
+}
