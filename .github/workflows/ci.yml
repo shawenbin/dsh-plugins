@@ -9,24 +9,22 @@ permissions:
   contents: read
 
 jobs:
-  context:
-    name: 上下文 / dsh-lightweight-context
+  pairing:
+    name: 强快模型搭配 / dsh-strong-fast-pairing
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: 上下文
+        working-directory: 强快模型搭配
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
       - run: npm install --no-audit --no-fund
-      # 源码是 .ts，语法与类型由构建一次性检查；产物同时用于下一步的加载测试。
-      - name: 构建
-        run: npm run build
-      - name: 入口可加载
+      - name: 语法、单元测试与入口可加载
         run: |
-          node -e "import('./产物/入口.js').then(m => { if (typeof m.apply !== 'function') { process.exit(1) } console.log('产物/入口.js 可加载：', m.name) })"
+          npm run check
+          node -e "import('./入口.js').then(m => { if (typeof m.apply !== 'function') { process.exit(1) } console.log('入口.js 可加载：', m.name) })"
 
   memory:
     name: 共享WorkBuddy记忆 / dsh-workbuddy-shared-memory
