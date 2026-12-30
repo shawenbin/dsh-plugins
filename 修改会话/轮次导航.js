@@ -1,5 +1,5 @@
 /**
- * 与 DSH 0.2.2-rc.5 原生 turnOutline 兼容的投影，并消费 sessionEditor 删除区间。
+ * 与 DSH 0.4.0-rc.2 原生 turnOutline 兼容的投影，并消费 sessionEditor 删除区间。
  * cordis.patch.yml 必须停用 session-turn-outline，不能与其同时注册同 key。
  */
 import { z } from 'zod'

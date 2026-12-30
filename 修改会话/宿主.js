@@ -9,13 +9,14 @@ import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import {
   已删除文案, 构造消息, 计算遮蔽表面, 解析目标轮次, 计划重写, 应用重写计划,
+  移动重写日志,
 } from './会话日志.js'
 import { 打开操作存储 } from './操作存储.js'
 import { TYPERT } from './远程.js'
 import { 轮次导航投影 } from './轮次导航.js'
 
 export const name = 'session-editor'
-export const inject = ['typert', 'storageDomain', 'sessionPersistence', 'sessionController', 'sessionProjections', 'sessionProjectionCache', 'workspaceRegistry', 'sessions', 'agents']
+export const inject = ['typert', 'storageDomain', 'sessionPersistence', 'sessionController', 'sessionProjections', 'sessionProjectionCache', 'workspaceRegistry', 'sessions', 'agents', 'sessionData']
 
 const 成功 = (值) => ({ ok: true, value: 值 })
 const 失败 = (代码, 消息, 详情) => ({
@@ -280,14 +281,18 @@ async function 确认写所有权释放(宿主, 会话标识) {
 async function 刷新投影缓存(宿主, 日志) {
   const 会话标识 = 日志.header.id
   if (宿主.sessions.get(会话标识) !== undefined) throw new Error('活动会话不能重建离线投影缓存')
-  const 预备 = 宿主.sessions.prepare(会话标识, {
-    seed: 日志.events,
-    meta: 日志.header,
-    inheritedEventCount: 日志.inheritedEventCount,
-    eventState: 日志.eventState ?? 'detached',
-  })
-  // prepared 未进入 sessions，write 不会再次 flush 或发布 Session；它只替换派生缓存。
-  await 宿主.sessionProjectionCache.write(预备)
+  // DSH 0.3.0-rc.5 起（0.4.0-rc.2 已复核），离线会话只能经 sessionData 打开成 SessionData 后再准备成
+  // 未进入 sessions 的 Session。构造 restore 会话会补一条 session/end-seed，
+  // 必须先 flush 落盘，使缓存行记录的 seq 与真实日志末尾一致；prepared 未进入
+  // sessions，write 不会再 flush 或发布 Session，只替换派生缓存。
+  const 数据 = await 宿主.sessionData.open(会话标识, { mode: 'write' })
+  try {
+    const 预备 = 宿主.sessions.prepare(数据, { mode: 'restore' })
+    await 数据.flush()
+    await 宿主.sessionProjectionCache.write(预备)
+  } finally {
+    await 数据.close()
+  }
 }
 
 /**
@@ -411,17 +416,26 @@ async function 恢复重写(宿主, 存储, 会话标识) {
         continue
       }
     }
-    if ((已确认 || 已校验) && !操作列表.every((操作) => 操作.rewrite.cacheRefreshed === true)) {
-      // 缓存刷新失败或 crash 不损害已校验日志；用当前完整日志重建后再继续收尾。
-      await 刷新投影缓存(宿主, await 读取日志(宿主, 会话标识))
-      for (let 下标 = 0; 下标 < 操作列表.length; 下标 += 1) {
-        const 操作 = 操作列表[下标]
-        操作列表[下标] = await 保存阶段(存储, 操作, 操作.phase, {
-          rewrite: { ...操作.rewrite, cacheRefreshed: true },
-        })
+    if (已确认 || 已校验) {
+      if (!操作列表.every((操作) => 操作.rewrite.cacheRefreshed === true)) {
+        // 缓存刷新失败或 crash 不损害已校验日志；用当前完整日志重建后再继续收尾。
+        await 刷新投影缓存(宿主, await 读取日志(宿主, 会话标识))
+        for (let 下标 = 0; 下标 < 操作列表.length; 下标 += 1) {
+          const 操作 = 操作列表[下标]
+          操作列表[下标] = await 保存阶段(存储, 操作, 操作.phase, {
+            rewrite: { ...操作.rewrite, cacheRefreshed: true },
+          })
+        }
       }
+      // 候选已 readback 校验或整组 durable：磁盘日志就是重写结果，只差把操作记为完成。
+      // 不能退回 resumePhase 再交给计划重写判定：重写后的日志若继续增长到旧 replacementSeq，
+      // 会被误判成“尚未重写”，旧 target 证据与新内容不符后任务永久 blocked。
+      for (let 下标 = 0; 下标 < 操作列表.length; 下标 += 1) {
+        操作列表[下标] = await 标记完成(存储, 操作列表[下标])
+      }
+      continue
     }
-    // 源目录未变、候选已校验或整组 durable 都可安全重置；由消息证据决定下一步。
+    // 源目录未变（rm 前崩溃）才可安全重置；由消息证据决定下一步重试。
     for (const 操作 of 操作列表) {
       await 保存阶段(存储, 操作, 操作.rewrite.resumePhase ?? 'surface-committed', { rewrite: undefined })
     }
@@ -432,7 +446,9 @@ async function 恢复重写(宿主, 存储, 会话标识) {
 async function 摘除登记(宿主, 会话标识, 保留工作区) {
   for (const 工作区 of 宿主.workspaceRegistry.list()) {
     if (工作区.id === 保留工作区) continue
-    if ((工作区.sessionIds ?? []).includes(会话标识)) await 工作区.detachSession(会话标识)
+    // rc.5 的 sessionIds getter 会按当前 cwd 过滤候选，查不到指向旧工作区的残留登记；
+    // detachSession 对未登记会话是无写入的 no-op，因此直接调用而不是先用 getter 判断。
+    await 工作区.detachSession(会话标识)
   }
 }
 
@@ -450,11 +466,12 @@ async function 标记完成(存储, 操作, 补丁 = {}) {
     createdAt: 操作.createdAt,
     updatedAt: 当前时间(),
     ...(操作.kind === 'move-session' ? { workspaceId: 操作.workspaceId } : {}),
-    ...(['delete-round', 'edit-round', 'edit-from-round'].includes(操作.kind)
-      ? {
-        messageId: 操作.messageId,
-        ...(['edit-round', 'edit-from-round'].includes(操作.kind) ? { text: 操作.text } : {}),
-      }
+    // 旧迁移记录可能没有 messageId/text；undefined 不是 lossless JSON，缺字段时直接省略。
+    ...(['delete-round', 'edit-round', 'edit-from-round'].includes(操作.kind) && typeof 操作.messageId === 'string'
+      ? { messageId: 操作.messageId }
+      : {}),
+    ...(['edit-round', 'edit-from-round'].includes(操作.kind) && typeof 操作.text === 'string'
+      ? { text: 操作.text }
       : {}),
     result: 完成结果(操作),
     ...补丁,
@@ -492,15 +509,25 @@ async function 裁剪历史完成记录(存储) {
       createdAt: 操作.createdAt,
       updatedAt: 操作.updatedAt,
       ...(操作.kind === 'move-session' ? { workspaceId: 操作.workspaceId } : {}),
-      ...(['delete-round', 'edit-round', 'edit-from-round'].includes(操作.kind)
-        ? {
-          messageId: 操作.messageId,
-          ...(['edit-round', 'edit-from-round'].includes(操作.kind) ? { text: 操作.text } : {}),
-        }
+      ...(['delete-round', 'edit-round', 'edit-from-round'].includes(操作.kind) && typeof 操作.messageId === 'string'
+        ? { messageId: 操作.messageId }
+        : {}),
+      ...(['edit-round', 'edit-from-round'].includes(操作.kind) && typeof 操作.text === 'string'
+        ? { text: 操作.text }
         : {}),
       result: 结果,
     }
     await 存储.put(完成)
+  }
+}
+
+/** 把 fork（种子）会话上无法执行的物理重写类操作记为终态，避免每次启动重复失败。 */
+async function 终止为失败(存储, 操作列表, 代码, 消息) {
+  for (const 操作 of 操作列表) {
+    await 保存阶段(存储, 操作, 'failed', {
+      lastError: 消息,
+      result: { sessionId: 操作.sessionId, requestId: 操作.requestId, status: 'failed', code: 代码, message: 消息 },
+    })
   }
 }
 
@@ -576,27 +603,39 @@ async function 处理待办(宿主, 存储, 会话标识) {
     || (['delete-round', 'edit-round', 'edit-from-round'].includes(操作.kind) && 操作.phase === 'prompt-accepted'))
   if (轮次操作.length > 0) {
     日志 ??= await 读取日志(宿主, 会话标识)
-    if (日志.header?.isSeeded === true) throw new Error('fork 会话仅支持表面替换，不能物理重写')
-    const 任务 = 轮次操作.map((操作) => ({
-      requestId: 操作.requestId,
-      ...操作.target,
-      replacementSeq: 操作.replacementSeq,
-      commandIds: 操作.commandIds,
-    }))
-    const 计划 = 计划重写(日志, 任务)
-    if (计划.blocked) {
-      const 原因 = 计划.tasks.filter((任务) => 任务.blocked).map((任务) => `${任务.requestId}:${任务.reason}`).join(', ')
-      throw new Error(`重写证据校验失败：${原因}`)
-    }
-    for (const 任务 of 计划.tasks.filter((任务) => 任务.completed)) {
-      const 操作 = 轮次操作.find((项) => 项.requestId === 任务.requestId)
-      await 标记完成(存储, 操作)
-    }
-    const 待重写 = 轮次操作.filter((操作) => 计划.tasks.some((任务) => 任务.requestId === 操作.requestId && !任务.completed))
-    if (待重写.length > 0) {
-      const 结果日志 = 应用重写计划(日志, 计划)
-      await 执行重写(宿主, 存储, 待重写, 日志, 结果日志)
-      for (const 操作 of 待重写) await 标记完成(存储, 操作)
+    if (日志.header?.isSeeded === true) {
+      // fork（种子）会话只支持表面替换；物理重写做不到的删除/编辑在此转为终态，
+      // 不能每次启动都抛错并让同会话其它待办永远停在队列里。
+      const 消息 = 'fork 会话仅支持表面替换，不能物理重写'
+      await 记诊断(宿主, `fork 会话跳过物理重写 ${会话标识}：${轮次操作.length} 项轮次操作转为终态`, {
+        op: 轮次操作[0].kind,
+        requestId: 轮次操作[0].requestId,
+        sessionId: 会话标识,
+        phase: 轮次操作[0].phase,
+      })
+      await 终止为失败(存储, 轮次操作, 'rewrite-unsupported-seeded', 消息)
+    } else {
+      const 任务 = 轮次操作.map((操作) => ({
+        requestId: 操作.requestId,
+        ...操作.target,
+        replacementSeq: 操作.replacementSeq,
+        commandIds: 操作.commandIds,
+      }))
+      const 计划 = 计划重写(日志, 任务)
+      if (计划.blocked) {
+        const 原因 = 计划.tasks.filter((任务) => 任务.blocked).map((任务) => `${任务.requestId}:${任务.reason}`).join(', ')
+        throw new Error(`重写证据校验失败：${原因}`)
+      }
+      for (const 任务 of 计划.tasks.filter((任务) => 任务.completed)) {
+        const 操作 = 轮次操作.find((项) => 项.requestId === 任务.requestId)
+        await 标记完成(存储, 操作)
+      }
+      const 待重写 = 轮次操作.filter((操作) => 计划.tasks.some((任务) => 任务.requestId === 操作.requestId && !任务.completed))
+      if (待重写.length > 0) {
+        const 结果日志 = 应用重写计划(日志, 计划)
+        await 执行重写(宿主, 存储, 待重写, 日志, 结果日志)
+        for (const 操作 of 待重写) await 标记完成(存储, 操作)
+      }
     }
   }
 
@@ -606,11 +645,15 @@ async function 处理待办(宿主, 存储, 会话标识) {
     const 工作区 = 宿主.workspaceRegistry.get(移动.workspaceId)
     if (工作区 === undefined) throw new Error('目标工作区不存在')
     const 日志 = await 读取日志(宿主, 会话标识)
-    if (日志.header?.isSeeded === true) throw new Error('fork 会话不支持移动')
-    if (日志.header?.cwd !== 工作区.path) {
-      const 计划 = 计划重写(日志, [])
-      const 中间 = 应用重写计划(日志, 计划)
-      await 执行重写(宿主, 存储, [移动], 日志, { ...中间, header: { ...日志.header, cwd: 工作区.path } })
+    // DSH 0.4 起工作区不再保存 path，默认环境的主目录才是新会话起始目录。
+    const 目标目录 = 宿主.workspaceRegistry.environments.mainDirectory(工作区.defaultEnvironmentId)
+    const 移动结果 = 移动重写日志(日志, 目标目录, 工作区.defaultEnvironmentId)
+    if (日志.header?.isSeeded === true && (移动结果.需改目录 || 移动结果.需换环境)) {
+      await 终止为失败(存储, [移动], 'move-unsupported-seeded', 'fork 会话不支持跨工作区移动')
+      continue
+    }
+    if (移动结果.需改目录 || 移动结果.需换环境) {
+      await 执行重写(宿主, 存储, [移动], 日志, 移动结果.日志)
     }
     await 摘除登记(宿主, 会话标识, 工作区.id)
     await 工作区.attachSession(会话标识)

@@ -26,19 +26,38 @@ const 表面事件类型 = new Set([
 /**
  * 本模块能证明其引用字段与迁移规则的原生事件。其它原生扩展可以继续显式加入；
  * 未知第三方事件和 ignorable 记录在会存活到重写结果中的时候一律拒绝，绝不猜测。
+ * 名单与 DSH 0.4.0-rc.2 的 `KNOWN_SESSION_EVENT_TYPES` 对齐，另保留旧日志中出现过的
+ * `feedback/message-put`、`feedback/message-delete`。0.4 新增的 `environment/change`
+ * 只携带环境 id，不含会话 seq 引用。
  */
 const 已知可迁移事件类型 = new Set([
   'turn/start', 'turn/end', 'step/start', 'step/end',
   'user/message', 'developer/message', 'system/message',
   'assistant/message', 'assistant/attempt', 'tool/call', 'tool/result',
+  'tool/ptc-dispatch', 'tool/ptc-dispatch-start',
   'request/header', 'request/context', 'session/end-seed',
-  'session/title', 'agent/inbox/spliced', 'model/selection', 'agent-preset/selected',
+  'session/title', 'session/title-llm-request',
+  'agent/inbox/spliced', 'model/selection', 'agent-preset/selected',
   'command/run', 'command/done', 'llm/retry', 'llm/retry-started',
-  'permission/preset', 'sandbox/mode', 'approval/policy',
+  'permission/preset', 'sandbox/mode', 'approval/policy', 'approval/asked', 'approval/decided',
   'job/registered', 'job/settled', 'todo/write', 'workspace/changes',
-  'session/title-llm-request',
+  'workspace-root/change', 'working-directory/change', 'environment/change',
   'compaction/start', 'compaction/summary', 'compaction/end', 'compaction/prune',
-  'feedback/message-put', 'feedback/message-delete',
+  'image/offload', 'feedback/message-put', 'feedback/message-delete', 'feedback/record',
+  'goal/change', 'plan/mode', 'schedule/change', 'hook/invoked', 'hook/result',
+  'session-log-deepseek/delivery-accepted', 'web/deepseek-search-llm-request',
+  'subagent/catalog', 'subagent/descriptor', 'subagent/model-selection-policy',
+  'team/mode', 'team/member', 'team/task', 'team/message/queued', 'team/message/delivered',
+  'tool-workflow/run-start', 'tool-workflow/run-end', 'tool-workflow/agent-start', 'tool-workflow/agent-end',
+  'deliverables/presented', 'action-cards/decision',
+])
+
+/**
+ * 可能在所属轮次 `turn/end` 之后才落盘、且不参与模型可见表面的记录型事件。
+ * 删除该轮时必须随轮次一并删除，否则它们会带着已删除的 turn 号留在日志里。
+ */
+const 可随已删轮次删除的事件类型 = new Set([
+  'workspace/changes', 'deliverables/presented', 'hook/invoked', 'hook/result',
 ])
 
 /** 从落盘的消息载荷里取出纯文本。 */
@@ -407,6 +426,12 @@ function 引用了被删序号(事件, 被删集合) {
     && (有序号引用(数据.shadowedRange.start, 被删集合) || 有序号引用(数据.shadowedRange.end, 被删集合))) {
     return true
   }
+  if (事件.type === 'image/offload') {
+    if (!Array.isArray(数据.targets)) throw new TypeError(`事件 ${事件.seq} 的 data.targets 必须是数组`)
+    // 每个目标消息独立：只删掉了部分目标时保留事件，由重编号阶段裁剪目标；
+    // 所有目标都被删除时，这个事件也不再有任何作用，随引用一起删除。
+    return 数据.targets.length > 0 && 数据.targets.every((目标) => 有序号引用(目标?.seq, 被删集合))
+  }
   return false
 }
 
@@ -464,8 +489,13 @@ export function 计划重写(日志, 删除任务) {
     被删轮次.add(任务.turn)
     // edit-from-round 的 target 覆盖多个连续旧轮次；后续 turn 号也必须全部参与
     // 重编号，不能只登记被点击的第一轮而把后缀的 turn 号留在原位置。
+    // 只认区间内的 turn/start：压缩产生的 replace 事件（如旧轮的 tool/result）
+    // 会带着它们原本所属的旧 turn 号落在新轮的区间内，不能因此把早已结束的
+    // 旧轮也登记为被删轮次。
     for (const 事件 of 事件列表) {
-      if (事件.seq >= 任务.startSeq && 事件.seq <= 任务.endSeq && typeof 事件.data?.turn === 'number') {
+      if (事件.type === 'turn/start'
+        && 事件.seq >= 任务.startSeq && 事件.seq <= 任务.endSeq
+        && typeof 事件.data?.turn === 'number') {
         被删轮次.add(事件.data.turn)
       }
     }
@@ -488,16 +518,45 @@ export function 计划重写(日志, 删除任务) {
     for (const 标识 of 自有消息标识(事件)) 被删消息.add(标识)
   }
 
-  // seq 引用与消息引用互相可能产生新删除项，因此必须计算到固定点。
-  let 还有引用 = true
-  while (还有引用) {
-    还有引用 = false
+  // seq 引用、消息引用和压缩事务的配对约束会互相产生新删除项，必须计算到固定点。
+  let 还有变化 = true
+  while (还有变化) {
+    还有变化 = false
     for (const 事件 of 事件列表) {
       if (被删集合.has(事件.seq)) continue
-      if (!引用了被删序号(事件, 被删集合) && !引用了被删消息(事件, 被删消息)) continue
+      // `workspace/changes` 等记录型事件在 turn/end 之后才落盘，序号位于该轮
+      // 起止区间之外却仍标注着该轮；它们属于被删除的轮次，必须一并删除。
+      const 随轮次删除 = 可随已删轮次删除的事件类型.has(事件.type)
+        && typeof 事件.data?.turn === 'number'
+        && 被删轮次.has(事件.data.turn)
+      if (!随轮次删除 && !引用了被删序号(事件, 被删集合) && !引用了被删消息(事件, 被删消息)) continue
       被删集合.add(事件.seq)
       for (const 标识 of 自有消息标识(事件)) 被删消息.add(标识)
-      还有引用 = true
+      还有变化 = true
+    }
+
+    // DSH 0.3 的 compaction/start → summary → end 是按 compactionId + sourceCommandId
+    // 配对的原子事务。summary 引用了被删席面（shadowedSeqs）时会被引用收敛删除，
+    // 但 start/end 本身没有 seq 引用；只删中间事件会留下“成功但没有摘要”的坏日志。
+    // 任一事务成员被删，整组一起删除；删除组再交给下一轮引用收敛清理 checkpoint。
+    const 事务分组 = new Map()
+    for (const 事件 of 事件列表) {
+      if (!['compaction/start', 'compaction/summary', 'compaction/end'].includes(事件.type)) continue
+      const 标识 = 事件.data?.compactionId
+      if (typeof 标识 !== 'string' || 标识 === '') continue
+      const 命令 = typeof 事件.data?.sourceCommandId === 'string' ? 事件.data.sourceCommandId : undefined
+      const 键 = JSON.stringify([标识, 命令 ?? null])
+      if (!事务分组.has(键)) 事务分组.set(键, [])
+      事务分组.get(键).push(事件)
+    }
+    for (const 事务 of 事务分组.values()) {
+      if (!事务.some((事件) => 被删集合.has(事件.seq))) continue
+      for (const 事件 of 事务) {
+        if (被删集合.has(事件.seq)) continue
+        被删集合.add(事件.seq)
+        for (const 标识 of 自有消息标识(事件)) 被删消息.add(标识)
+        还有变化 = true
+      }
     }
   }
 
@@ -544,7 +603,7 @@ function 调整轮次(事件, 映射轮次) {
 }
 
 /** 重编号单个事件；每个已知引用都必须命中映射，绝不写 undefined。 */
-function 重编号事件(原事件, 映射, 映射轮次) {
+function 重编号事件(原事件, 映射, 映射轮次, 被删集合) {
   const 调整过轮次 = 调整轮次(原事件, 映射轮次)
   const 结果 = {
     ...调整过轮次,
@@ -585,6 +644,22 @@ function 重编号事件(原事件, 映射, 映射轮次) {
       start: 映射序号(原数据.shadowedRange.start, 映射, `事件 ${原事件.seq}.data.shadowedRange.start`),
       end: 映射序号(原数据.shadowedRange.end, 映射, `事件 ${原事件.seq}.data.shadowedRange.end`),
     }
+  }
+  if (原事件.type === 'image/offload') {
+    if (!Array.isArray(原数据.targets)) throw new TypeError(`事件 ${原事件.seq} 的 data.targets 必须是数组`)
+    const 保留目标 = []
+    for (const 目标 of 原数据.targets) {
+      if (目标 === null || typeof 目标 !== 'object' || Array.isArray(目标) || !是安全整数(目标.seq)) {
+        throw new TypeError(`事件 ${原事件.seq} 的 image/offload 目标含无效 seq`)
+      }
+      if (被删集合.has(目标.seq)) continue
+      保留目标.push({
+        ...目标,
+        seq: 映射序号(目标.seq, 映射, `事件 ${原事件.seq}.data.targets[].seq`),
+      })
+    }
+    if (保留目标.length === 0) throw new Error(`事件 ${原事件.seq} 的 image/offload 删除了全部目标却仍然存活`)
+    数据.targets = 保留目标
   }
   return 结果
 }
@@ -691,33 +766,97 @@ export function 应用重写计划(日志, 计划) {
     }
   }
 
+  // DSH 0.3 的 request/header 是跨步骤、跨轮次持续生效的状态快照，不只是它所在
+  // 那一轮的附属信息。删除前一段历史会连同 provider 状态一起删掉，但后面的
+  // llm/retry 仍引用该 provider；原生 V4 校验因此报“provider does not match the
+  // open request/header”。这里跟踪被删区间最后一版请求头，并把它的真实快照以
+  // resume 语义补在第一个后续存活 step 的开头。下一次存活 request/header 会
+  // 正常覆盖状态；如果后续没有 step 或先遇到新 header，就不补插。
+  const 补插请求头 = []
+  let 原始生效头
+  let 新日志生效头
+  for (const 事件 of 事件列表) {
+    if (事件.type === 'request/header') {
+      原始生效头 = 事件
+      if (!被删集合.has(事件.seq)) 新日志生效头 = 事件
+      continue
+    }
+    if (被删集合.has(事件.seq)) continue
+    if (事件.type !== 'step/start' || 原始生效头 === undefined || 新日志生效头 === 原始生效头) continue
+    const 步骤下标 = 最终顺序.findIndex((候选) => 候选.seq === 事件.seq)
+    if (步骤下标 < 0) throw new Error(`无法安全重写：找不到请求头恢复锚点 step/start seq ${事件.seq}`)
+    补插请求头.push({ 插入前下标: 步骤下标 + 1, 来源头: 原始生效头, 步骤旧序号: 事件.seq })
+    新日志生效头 = 原始生效头
+  }
+
+  // 所有合成事件（迁移的系统头、恢复状态的请求头）与存活事件统一布局。
+  // 先按旧事件数组下标安排，再一次性生成新 seq 映射，确保引用始终指向新索引。
+  const 合成插入 = []
+  if (系统头插入下标 !== undefined) 合成插入.push({ 插入前下标: 系统头插入下标, 类型: '系统头' })
+  for (const 请求头 of 补插请求头) 合成插入.push({ ...请求头, 类型: '请求头' })
+  const 按插入位置 = new Map()
+  for (const 插入 of 合成插入) {
+    if (!Number.isSafeInteger(插入.插入前下标) || 插入.插入前下标 < 0 || 插入.插入前下标 > 最终顺序.length) {
+      throw new Error('无法安全重写：合成事件插入位置越界')
+    }
+    if (!按插入位置.has(插入.插入前下标)) 按插入位置.set(插入.插入前下标, [])
+    按插入位置.get(插入.插入前下标).push(插入)
+  }
   const 映射 = new Map()
-  最终顺序.forEach((事件, 下标) => {
-    const 新下标 = 系统头插入下标 !== undefined && 下标 >= 系统头插入下标 ? 下标 + 1 : 下标
-    映射.set(事件.seq, 新下标)
-  })
+  const 布局 = []
+  let 新序号 = 0
+  for (let 下标 = 0; 下标 <= 最终顺序.length; 下标 += 1) {
+    for (const 插入 of 按插入位置.get(下标) ?? []) {
+      布局.push({ seq: 新序号, 合成: 插入 })
+      新序号 += 1
+    }
+    if (下标 === 最终顺序.length) break
+    const 事件 = 最终顺序[下标]
+    映射.set(事件.seq, 新序号)
+    布局.push({ seq: 新序号, 原事件: 事件 })
+    新序号 += 1
+  }
   const 映射轮次 = (轮次) => {
     if (被删轮次.has(轮次)) throw new Error(`存活事件仍引用已删除 turn ${轮次}`)
     return 轮次 - [...被删轮次].filter((删除) => 删除 < 轮次).length
   }
-  const 结果事件列表 = 最终顺序.map((事件) => {
+  const 结果事件列表 = 布局.map((项) => {
+    if (项.合成?.类型 === '系统头') {
+      // 系统头插入点由前面校验为本轮第一个存活 step/start 后一个位置；
+      // 其 turn/step 直接沿用该旧事件，稍后由映射轮次重编号。
+      const 插入位置 = 系统头插入下标 - 1
+      const 前项 = 最终顺序[插入位置]
+      const 新系统头 = {
+        ...系统头链.最新事件,
+        seq: 项.seq,
+        surfaceOp: 'append',
+        data: { ...系统头链.最新事件.data, turn: 映射轮次(前项.data.turn), step: 前项.data.step },
+      }
+      delete 新系统头.sourceEventSeqs
+      return 新系统头
+    }
+    if (项.合成?.类型 === '请求头') {
+      const 来源 = 项.合成.来源头
+      const 步骤 = 事件列表.find((事件) => 事件.seq === 项.合成.步骤旧序号)
+      if (步骤 === undefined) throw new Error('无法安全重写：请求头恢复缺少存活 step/start')
+      const 数据 = { ...来源.data, reason: 'resume' }
+      delete 数据.startsSeries
+      if (typeof 数据.turn === 'number') 数据.turn = 映射轮次(步骤.data.turn)
+      if (typeof 数据.step === 'number') 数据.step = 步骤.data.step
+      return {
+        type: 'request/header',
+        seq: 项.seq,
+        time: Math.max(typeof 步骤.time === 'number' ? 步骤.time : 0, typeof 来源.time === 'number' ? 来源.time : 0),
+        data: 数据,
+      }
+    }
+    const 事件 = 项.原事件
     const 重挂 = 事件.type === 'session/title' ? 标题重挂.get(事件.seq) : undefined
-    if (重挂 === undefined) return 重编号事件(事件, 映射, 映射轮次)
+    if (重挂 === undefined) return 重编号事件(事件, 映射, 映射轮次, 被删集合)
     const 数据 = { ...事件.data, messageSeqs: 重挂.保留 }
     if (重挂.转用户标题 === true) 数据.source = { kind: 'user' }
-    return 重编号事件({ ...事件, data: 数据 }, 映射, 映射轮次)
+    return 重编号事件({ ...事件, data: 数据 }, 映射, 映射轮次, 被删集合)
   })
-  if (系统头插入下标 !== undefined) {
-    const 步骤 = 结果事件列表[系统头插入下标 - 1]
-    const 新系统头 = {
-      ...系统头链.最新事件,
-      seq: 系统头插入下标,
-      surfaceOp: 'append',
-      data: { ...系统头链.最新事件.data, turn: 步骤.data.turn, step: 步骤.data.step },
-    }
-    delete 新系统头.sourceEventSeqs
-    结果事件列表.splice(系统头插入下标, 0, 新系统头)
-  }
   // 写盘前再验一次原生 V4 的标题锚点关系：标题只能引用更早的、source.kind === 'user'
   // 的人类提问；user 来源的标题必须恰为空锚点。失败即 fail-closed，绝不落盘坏日志。
   for (const 标题事件 of 结果事件列表) {
@@ -742,4 +881,43 @@ export function 应用重写计划(日志, 计划) {
     }
   }
   return { ...日志, events: 结果事件列表 }
+}
+
+/**
+ * 计算跨工作区移动所需的日志改写：cwd 指向目标工作区默认环境主目录；
+ * 已存在 environment/change 且与目标环境不同时，在末尾追加新的环境跟随事件。
+ * 尚未记录过环境的会话不预写事件，由原生 session-environment 在下一轮开始时按新成员关系记录。
+ * @param 日志 原会话日志
+ * @param 目标目录 目标工作区默认环境的主目录
+ * @param 目标环境标识 目标工作区默认环境 id
+ * @param 时间 追加事件的写入时间
+ * @returns {{ 日志: object, 需改目录: boolean, 需换环境: boolean }}
+ */
+export function 移动重写日志(日志, 目标目录, 目标环境标识, 时间 = Date.now()) {
+  验证连续日志(日志?.events)
+  if (typeof 目标目录 !== 'string' || 目标目录 === '') throw new TypeError('移动目标目录必须是非空字符串')
+  if (typeof 目标环境标识 !== 'string' || 目标环境标识 === '') throw new TypeError('移动目标环境标识必须是非空字符串')
+  const 事件列表 = 日志.events
+  const 已跟随环境 = 事件列表.findLast((事件) => 事件.type === 'environment/change')?.data?.id
+  const 需换环境 = typeof 已跟随环境 === 'string' && 已跟随环境 !== 目标环境标识
+  const 需改目录 = 日志.header?.cwd !== 目标目录
+  if (!需改目录 && !需换环境) return { 日志, 需改目录, 需换环境 }
+  const 计划 = 计划重写(日志, [])
+  const 中间 = 应用重写计划(日志, 计划)
+  const 结果事件 = [...中间.events]
+  if (需换环境) {
+    结果事件.push({
+      type: 'environment/change', seq: 结果事件.length, time: 时间,
+      data: { id: 目标环境标识 },
+    })
+  }
+  return {
+    日志: {
+      ...中间,
+      header: 需改目录 ? { ...日志.header, cwd: 目标目录 } : 中间.header,
+      events: 结果事件,
+    },
+    需改目录,
+    需换环境,
+  }
 }
