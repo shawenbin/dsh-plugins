@@ -1,6 +1,6 @@
 {
   "name": "dsh-workbuddy-shared-memory",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "WorkBuddy 共享记忆：让 DSH 与 WorkBuddy 桌面应用读写同一份用户级与项目级记忆文件，任一方写入另一方下一轮即可读到。",
   "type": "module",
   "exports": {
@@ -43,7 +43,7 @@
   ],
   "engines": {
     "node": ">=24.9.0",
-    "dsh": "^0.3.0-rc.1"
+    "dsh": "^0.4.0-rc.2"
   },
   "dsh": {
     "bundle": {
